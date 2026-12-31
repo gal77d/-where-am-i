@@ -1,0 +1,430 @@
+--!strict
+-- Draws one animal: builds its blocks, mixes animation clips and plays reactions.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local Shared = ReplicatedStorage.Shared
+local Animals = require(Shared.Animals)
+local Animator = require(Shared.Animator)
+local Config = require(Shared.Config)
+local Motion = require(Shared.Motion)
+local Rig = require(Shared.Rig)
+local Util = require(Shared.Util)
+local Effects = require(script.Parent.Effects)
+local Sound = require(script.Parent.Sound)
+
+local AnimalView = {}
+AnimalView.__index = AnimalView
+
+type Layer = { clip: string, weight: number, start: number }
+
+local folder = Instance.new("Folder")
+folder.Name = "AnimalVisuals"
+folder.Parent = workspace
+AnimalView.folder = folder
+
+-- part -> { view, isHead }
+AnimalView.partInfo = {} :: { [BasePart]: { view: any, head: boolean } }
+
+local GOLD = Color3.fromRGB(255, 200, 40)
+local WHITE = Color3.new(1, 1, 1)
+local HEAD_BONES = { Head = true, EarL = true, EarR = true, Jaw = true, Trunk = true, Trunk2 = true }
+local RAINBOW = {
+	Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 170, 60), Color3.fromRGB(255, 235, 90),
+	Color3.fromRGB(100, 225, 120), Color3.fromRGB(90, 180, 255), Color3.fromRGB(190, 110, 255),
+}
+
+function AnimalView.new(inst: Instance)
+	local species = inst:GetAttribute("Species") :: string
+	local def = Animals.Species[species]
+	local rig = Animals.rig(species)
+	local self = setmetatable({}, AnimalView)
+	self.inst = inst
+	self.id = inst.Name
+	self.def = def
+	self.rig = rig
+	self.golden = inst:GetAttribute("Golden") == true
+	self.parts = {} :: { BasePart }
+	self.cframes = {} :: { CFrame }
+	self.bones = {} :: { CFrame }
+	self.pose = Animator.newPose()
+	self.layers = {} :: { Layer }
+	self.phase = math.random() * 6
+	self.offsetT = math.random() * 20 -- so the herd doesn't breathe in sync
+	self.yaw = inst:GetAttribute("Yaw") :: number
+	self.lean = 0
+	self.pos = inst:GetAttribute("To") :: Vector3
+	self.stateKey = -1
+	self.state = "Idle"
+	self.hp = inst:GetAttribute("HP") :: number
+	self.flinch = 1
+	self.nextBlink = 1 + math.random() * 3
+	self.emitAt = 0
+	self.lastSquash = Vector3.zero
+	self.eyeOpen = 1
+	self.deadAt = nil :: number?
+	self.holdDeath = 0
+	self.leaveAt = nil :: number?
+	self.finished = false
+	self.flash = 0
+	self.bar = nil :: any
+
+	for i, block in rig.blocks do
+		local p = Rig.makePart(block)
+		if self.golden and block.tag == nil then
+			p.Color = GOLD:Lerp(block.color, 0.22)
+			p.Material = Enum.Material.Foil
+		end
+		if block.tag == nil then
+			p.CanQuery = true
+			AnimalView.partInfo[p] = { view = self, head = HEAD_BONES[rig.bones[block.bone].name] == true }
+		else
+			p.CastShadow = false
+		end
+		p.Parent = folder
+		self.parts[i] = p
+	end
+	return self
+end
+
+function AnimalView.center(self: any): Vector3
+	return self.pos + Vector3.new(0, self.rig.height * 0.55, 0)
+end
+
+function AnimalView.setLayer(self: any, clip: string, clock: number, restart: boolean)
+	for _, layer in self.layers do
+		if layer.clip == clip then
+			if restart then
+				layer.start = clock
+			end
+			self.current = layer
+			return
+		end
+	end
+	local layer = { clip = clip, weight = if #self.layers == 0 then 1 else 0, start = clock }
+	table.insert(self.layers, layer)
+	self.current = layer
+end
+
+local function say(self: any, text: string, color: Color3, size: number, life: number?)
+	Effects.text(self.pos + Vector3.new(0, self.rig.height + 1.5, 0), text, color, size, life)
+end
+
+function AnimalView.onState(self: any, state: string, clock: number)
+	self.state = state
+	if state == "Dead" then
+		return
+	elseif state == "Leave" then
+		self.leaveAt = clock
+		return
+	end
+	self:setLayer(Animator.clipFor(state, self.def.gait), clock, state == "Scared" or state == "Roar")
+	if state == "Scared" then
+		say(self, "!", Color3.fromRGB(255, 80, 70), 46, 0.8)
+		Effects.puff(self.pos, 4, 0.6)
+	elseif state == "Roar" then
+		task.delay(0.7, function()
+			if not self.finished and self.state == "Roar" then
+				say(self, "BAWWWK!!", Color3.fromRGB(255, 220, 80), 52, 1.4)
+				Effects.shake(0.9)
+				Sound.play("stomp", 0.8)
+			end
+		end)
+	end
+end
+
+local function shadeParts(self: any, white: number)
+	for i, block in self.rig.blocks :: { Rig.Block } do
+		if block.tag == nil then
+			local base: Color3 = if self.golden then GOLD:Lerp(block.color, 0.22) else block.color :: Color3
+			self.parts[i].Color = base:Lerp(WHITE, white)
+		end
+	end
+end
+
+function AnimalView.updateBar(self: any)
+	local maxHP = self.inst:GetAttribute("MaxHP") :: number
+	if maxHP <= 1 or self.def.rarity == "Boss" then
+		return
+	end
+	if not self.bar then
+		local board = Instance.new("BillboardGui")
+		board.Size = UDim2.fromOffset(74, 12)
+		board.AlwaysOnTop = true
+		board.LightInfluence = 0
+		board.StudsOffsetWorldSpace = Vector3.new(0, self.rig.height * 0.5 + 2, 0)
+		board.ResetOnSpawn = false
+		local back = Instance.new("Frame")
+		back.Size = UDim2.fromScale(1, 1)
+		back.BackgroundColor3 = Color3.fromRGB(35, 32, 45)
+		back.BorderSizePixel = 0
+		back.Parent = board
+		local fill = Instance.new("Frame")
+		fill.Position = UDim2.fromOffset(2, 2)
+		fill.Size = UDim2.new(1, -4, 1, -4)
+		fill.BackgroundColor3 = Color3.fromRGB(110, 230, 100)
+		fill.BorderSizePixel = 0
+		fill.Parent = back
+		board.Adornee = self.parts[1]
+		board.Parent = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		self.bar = { board = board, fill = fill }
+	end
+	local f = math.clamp(self.hp / maxHP, 0, 1)
+	self.bar.fill:TweenSize(UDim2.new(f, if f > 0 then -4 else 0, 1, -4), Enum.EasingDirection.Out, Enum.EasingStyle.Back, 0.25, true)
+	self.bar.fill.BackgroundColor3 = if f > 0.5 then Color3.fromRGB(110, 230, 100) else Color3.fromRGB(255, 130, 70)
+end
+
+local function setDeadEyes(self: any)
+	for i, block in self.rig.blocks do
+		if block.tag == "eye" then
+			self.parts[i].Transparency = 1
+		elseif block.tag == "dead" then
+			self.parts[i].Transparency = 0
+		end
+	end
+end
+
+-- Ambient little extras while an animal goes about its day.
+local function emit(self: any, clock: number, speed: number)
+	if clock < self.emitAt then
+		return
+	end
+	local state = self.state
+	local s = self.def.scale
+	self.emitAt = clock + 0.3
+	if state == "Sleep" then
+		say(self, if math.random() < 0.5 then "Z" else "z", Color3.fromRGB(190, 215, 255), 24, 1.6)
+		self.emitAt = clock + 1.1
+	elseif state == "Dance" and self.def.gait ~= "fly" then
+		say(self, if math.random() < 0.5 then "♪" else "♫", RAINBOW[math.random(1, 6)], 30, 1)
+		self.emitAt = clock + 0.55
+	elseif state == "Run" and not self.def.fly then
+		Effects.puff(self.pos, 1, 0.45 * s)
+		if self.def.look.kind == "bird" then
+			Effects.piece(self:center(), Vector3.new(math.random(-6, 6), 10, math.random(-6, 6)), Vector3.new(0.5, 0.1, 0.25), self.def.look.wing, 1.4, { gravity = 14 })
+		end
+		self.emitAt = clock + 0.14
+	elseif state == "Graze" and self.def.look.kind == "quad" then
+		Effects.piece(self.pos + CFrame.Angles(0, self.yaw, 0).LookVector * (self.def.look.body.Z * s * 0.8) + Vector3.new(0, 0.4, 0),
+			Vector3.new(math.random(-4, 4), 8, math.random(-4, 4)), Vector3.new(0.3, 0.3, 0.1), Color3.fromRGB(85, 175, 70), 0.6)
+		self.emitAt = clock + 0.4
+	end
+	if self.def.name == "Unicorn" and speed > 1 then
+		for i, c in RAINBOW do
+			Effects.piece(self.pos + Vector3.new(0, (3.6 - i * 0.4) * s, 0), Vector3.zero, Vector3.one * 0.6 * s, c, 0.9, { gravity = 0, neon = true, spin = Vector3.zero })
+		end
+		self.emitAt = clock + 0.12
+	elseif self.golden or self.def.rarity == "Mythic" then
+		Effects.piece(self:center() + Random.new():NextUnitVector() * 2.5 * s, Vector3.new(0, 3, 0), Vector3.one * 0.35,
+			if self.golden then Color3.fromRGB(255, 245, 170) else RAINBOW[math.random(1, 6)], 0.7, { gravity = 0, neon = true })
+		self.emitAt = math.min(self.emitAt, clock + 0.25)
+	end
+end
+
+function AnimalView.finish(self: any)
+	-- the big finish: POP!
+	local s = self.def.scale
+	local boss = self.def.rarity == "Boss"
+	local center = self:center()
+	local colors = if self.golden then { GOLD, WHITE } else nil
+	Effects.confetti(center, if boss then 110 else 26, if boss then 70 else 26 + s * 6, if boss then 2.4 else 0.55 + s * 0.35, colors)
+	Effects.puff(center, 6, if boss then 5 else s)
+	Sound.play("pop", if boss then 0.5 else 1.3 / math.max(s, 0.8) + 0.3)
+	if boss then
+		Effects.shake(1.2)
+	end
+	if self.mine or boss then
+		Effects.coins(center, if boss then 30 elseif self.golden then 16 else math.clamp(math.floor(self.def.coins / 12) + 4, 4, 14), function()
+			Sound.play("coin", 1, 0.5)
+		end)
+	end
+	self:destroy()
+end
+
+function AnimalView.startDeath(self: any, clock: number)
+	self.deadAt = clock
+	self.mine = self.inst:GetAttribute("Killer") == Players.LocalPlayer.UserId
+	local kinds = if self.def.rarity == "Boss" then { "Balloon" }
+		elseif self.def.fly then { "Launch", "Balloon", "Tornado" }
+		else Animator.DeathKinds
+	local hash = 0
+	for i = 1, #self.id do
+		hash = (hash * 31 + string.byte(self.id, i)) % 100003
+	end
+	self.deathKind = kinds[hash % #kinds + 1]
+	self.deathPos = self.pos
+	setDeadEyes(self)
+	shadeParts(self, 0)
+	Sound.play("bonk", 1.2 / math.sqrt(self.def.scale), if self.mine then 1 else 0.4)
+	Effects.text(self:center(), ({ "BONK!", "BOP!", "POW!", "BOINK!", "WHAM!" })[math.random(1, 5)], Color3.fromRGB(255, 225, 80), if self.mine then 54 else 30, 0.9)
+	Effects.ring(self.pos + Vector3.new(0, 1, 0), 12, 26, 0.6, WHITE)
+	if self.bar then
+		self.bar.board:Destroy()
+		self.bar = nil
+	end
+end
+
+function AnimalView.update(self: any, dt: number, now: number, clock: number, outParts: { BasePart }, outCF: { CFrame })
+	if self.finished then
+		return
+	end
+	local inst, def, rig = self.inst, self.def, self.rig
+	local scale = def.scale
+	local key = inst:GetAttribute("StateAt") :: number
+	local state = inst:GetAttribute("State") :: string
+	if key ~= self.stateKey or state ~= self.state then
+		self.stateKey = key
+		self:onState(state, clock)
+	end
+
+	local hp = inst:GetAttribute("HP") :: number
+	if hp < self.hp then
+		self.hp = hp
+		self.flinch = 0
+		self.flash = 1
+		self:updateBar()
+	end
+
+	local root: CFrame
+	local squash = Vector3.one
+	local speed = 0
+
+	if state == "Dead" and not self.deadAt and clock >= self.holdDeath then
+		self:startDeath(clock)
+	end
+
+	if self.deadAt then
+		local t = clock - self.deadAt
+		local offset, sq, clip, popAt = Animator.death(self.deathKind, t, rig.height)
+		if t >= popAt then
+			self.pos = self.deathPos + offset.Position
+			self:finish()
+			return
+		end
+		root = CFrame.new(self.deathPos) * CFrame.Angles(0, self.yaw, 0) * offset
+		self.pos = self.deathPos + offset.Position
+		squash = sq
+		Animator.mix(self.pose, { { clip, 1, t } }, self.phase, scale)
+	else
+		-- where are we, and which way are we going?
+		local pos = Motion.position(inst, now)
+		local from, to = inst:GetAttribute("From") :: Vector3, inst:GetAttribute("To") :: Vector3
+		local move = to - from
+		local dur = inst:GetAttribute("Dur") :: number
+		local target = self.yaw
+		if move.Magnitude > 0.5 and dur > 0 then
+			target = math.atan2(-move.X, -move.Z)
+			speed = move.Magnitude / dur
+		elseif state == "Scared" and inst:GetAttribute("ScaredBy") then
+			local d = (inst:GetAttribute("ScaredBy") :: Vector3) - pos
+			target = math.atan2(-d.X, -d.Z)
+		end
+		local diff = (target - self.yaw + math.pi) % (2 * math.pi) - math.pi
+		self.yaw += diff * Util.damp(if state == "Run" then 9 else 5, dt)
+		self.lean = Util.lerp(self.lean, math.clamp(diff, -1, 1) * (if def.fly then 0.8 else 0.3), Util.damp(6, dt))
+		-- smooth over the tiny jumps when the server changes its mind
+		self.pos = if (pos - self.pos).Magnitude > 25 then pos else self.pos:Lerp(pos, Util.damp(18, dt))
+
+		local rate = if def.gait == "hop" then math.clamp(speed * 0.6, 7, 13)
+			else math.clamp(speed / (0.5 * scale * math.max(def.look.leg, 0.8)), 4, 21)
+		local oldPhase = self.phase
+		self.phase += rate * dt
+		if def.rarity == "Boss" and speed > 0 and math.floor(self.phase / math.pi) ~= math.floor(oldPhase / math.pi) then
+			local eye = workspace.CurrentCamera.CFrame.Position
+			Effects.shake(math.clamp(70 / math.max((eye - self.pos).Magnitude, 1), 0.1, 0.5))
+			Effects.puff(self.pos, 5, 2.4)
+			Sound.play("stomp", 0.9, 0.4)
+		end
+
+		-- blend clips
+		local states = {}
+		for i = #self.layers, 1, -1 do
+			local layer = self.layers[i]
+			local goal = if layer == self.current then 1 else 0
+			layer.weight += (goal - layer.weight) * Util.damp(if state == "Scared" then 25 else 9, dt)
+			if goal == 0 and layer.weight < 0.01 then
+				table.remove(self.layers, i)
+			else
+				local timed = layer.clip == "Scared" or layer.clip == "Roar"
+				table.insert(states, { layer.clip, layer.weight, if timed then clock - layer.start else clock + self.offsetT })
+			end
+		end
+		Animator.mix(self.pose, states, self.phase, scale)
+
+		-- pop in with a jelly wobble
+		local age = now - (inst:GetAttribute("SpawnAt") :: number)
+		if age < 1 then
+			local e = math.max(Util.elasticOut(age), 0.02)
+			squash = Vector3.new(2 - e, e, 2 - e) * math.min(age * 6, 1)
+			squash = Vector3.new(math.max(squash.X, 0.02), math.max(squash.Y, 0.02), math.max(squash.Z, 0.02))
+		end
+		if self.leaveAt then
+			local k = math.max(1 - (clock - self.leaveAt) / 1.2, 0.02)
+			squash = Vector3.one * k
+			self.yaw += dt * 14
+		end
+		if self.flinch < 1 then
+			self.flinch = math.min(self.flinch + dt * 3, 1)
+			local w = math.sin(self.flinch * math.pi * 3) * (1 - self.flinch) * 0.4
+			squash *= Vector3.new(1 + w, 1 - w, 1 + w)
+		end
+		if self.flash > 0 then
+			self.flash = math.max(0, self.flash - dt * 5)
+			shadeParts(self, self.flash)
+		end
+		root = CFrame.new(self.pos) * CFrame.Angles(0, self.yaw, self.lean)
+		emit(self, clock, speed)
+
+		-- blink
+		local open = 1
+		if state == "Sleep" then
+			open = 0.15
+		elseif state == "Scared" then
+			open = 1.45
+		elseif clock > self.nextBlink then
+			open = 0.12
+			if clock > self.nextBlink + 0.12 then
+				self.nextBlink = clock + 1.5 + math.random() * 4
+			end
+		end
+		self.newEye = open
+	end
+
+	Rig.solve(rig, root, self.pose, squash, self.cframes, self.bones)
+	local eye = self.newEye or 1
+	if (squash - self.lastSquash).Magnitude > 0.004 or eye ~= self.eyeOpen then
+		self.lastSquash = squash
+		self.eyeOpen = eye
+		for i, block in rig.blocks do
+			local size = block.size * squash
+			if block.tag == "eye" then
+				size *= Vector3.new(1, eye, 1)
+			end
+			self.parts[i].Size = size
+		end
+	end
+	for i, p in self.parts do
+		table.insert(outParts, p)
+		table.insert(outCF, self.cframes[i])
+	end
+end
+
+function AnimalView.destroy(self: any)
+	if self.finished then
+		return
+	end
+	self.finished = true
+	for _, p in self.parts do
+		AnimalView.partInfo[p] = nil
+		p:Destroy()
+	end
+	if self.bar then
+		self.bar.board:Destroy()
+	end
+end
+
+function AnimalView.label(self: any): (string, Color3)
+	local color = if self.golden then GOLD else Config.RarityColors[self.def.rarity]
+	return (if self.golden then "GOLDEN " else "") .. self.def.name, color
+end
+
+return AnimalView

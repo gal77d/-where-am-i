@@ -1,0 +1,67 @@
+{
+  "name": "AnimalSniper",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": "src/shared" },
+      "Remotes": {
+        "$className": "Folder",
+        "Shoot": { "$className": "RemoteEvent" },
+        "Reload": { "$className": "RemoteEvent" },
+        "Shop": { "$className": "RemoteEvent" },
+        "ShotResult": { "$className": "RemoteEvent" },
+        "ShotFX": { "$className": "RemoteEvent" },
+        "Announce": { "$className": "RemoteEvent" }
+      }
+    },
+    "ServerScriptService": {
+      "Server": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "$properties": {
+        "CameraMode": "LockFirstPerson",
+        "CharacterWalkSpeed": 18
+      },
+      "StarterPlayerScripts": {
+        "Client": { "$path": "src/client" }
+      }
+    },
+    "Players": {
+      "$properties": { "CharacterAutoLoads": false }
+    },
+    "Workspace": {
+      "$properties": { "StreamingEnabled": false },
+      "Map": { "$className": "Folder" },
+      "Animals": { "$className": "Folder" }
+    },
+    "Lighting": {
+      "$properties": {
+        "Ambient": [0.47, 0.47, 0.55],
+        "OutdoorAmbient": [0.55, 0.57, 0.65],
+        "Brightness": 2.5,
+        "ClockTime": 14,
+        "GlobalShadows": true,
+        "FogEnd": 100000
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.22,
+          "Offset": 0.1,
+          "Color": [0.78, 0.9, 1.0],
+          "Decay": [0.5, 0.65, 0.85],
+          "Glare": 0,
+          "Haze": 0.6
+        }
+      },
+      "Color": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": { "Saturation": 0.25, "Contrast": 0.08 }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": { "Intensity": 0.35, "Size": 20, "Threshold": 1.4 }
+      }
+    }
+  }
+}
