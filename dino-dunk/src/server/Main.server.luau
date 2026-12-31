@@ -131,7 +131,7 @@ local function giveTool(player: Player)
 	handle.Parent = tool
 	local rig = Rig.scaled(BallModel.build(Config.BallById[data.ball]), 0.9)
 	local cframes: { CFrame } = {}
-	Rig.solve(rig, handle.CFrame * CFrame.new(0, 0, -0.9), {}, Vector3.one, cframes)
+	Rig.solve(rig, handle.CFrame * CFrame.new(0, 0, -0.9), {}, cframes)
 	for i, block in rig.blocks do
 		local p = Rig.makePart(block)
 		p.Anchored = false

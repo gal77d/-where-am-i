@@ -16,6 +16,7 @@ local Util = require(Shared.Util)
 local DinoView = require(script.Parent.DinoView)
 local Ambient = require(script.Parent.Ambient)
 local Effects = require(script.Parent.Effects)
+local Sculpt = require(script.Parent.Sculpt)
 local Hud = require(script.Parent.Hud)
 local Sound = require(script.Parent.Sound)
 local Viewmodel = require(script.Parent.Viewmodel)
@@ -232,7 +233,7 @@ local function stepBallCam(cam: BallCam, dt: number, now: number)
 		cam.lastCenter = cam.view:center()
 	end
 	local target = cam.lastCenter
-	local size = cam.view.def.scale * 3 + 3
+	local size = cam.view.rig.size * 1.15 + 3
 	if not cam.hitAt then
 		local pos, u = cam.throw.pos, cam.throw.u
 		if cam.throw.vel.Magnitude > 1 then
@@ -255,7 +256,7 @@ local function stepBallCam(cam: BallCam, dt: number, now: number)
 		cam.camPos = orbit * cam.camPos
 		camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(cam.camPos, target), Util.damp(14, dt))
 		camera.FieldOfView = Util.lerp(camera.FieldOfView, 58, Util.damp(8, dt))
-		if held > 1.9 then
+		if held > 2.3 then
 			endBallCam()
 		end
 	end
@@ -566,3 +567,17 @@ for _, group in { dinos, pets } do
 	end
 end
 equip()
+
+-- Realistic dinos need one switch that only the game's owner can turn on, so tell them (and nobody else).
+if RunService:IsStudio() or game.CreatorId == player.UserId then
+	task.spawn(function()
+		while not Sculpt.failed do
+			task.wait(2)
+		end
+		for _ = 1, 4 do
+			Hud.banner("Only you see this: turn on Allow Mesh / Image APIs", Color3.fromRGB(255, 190, 90))
+			Hud.banner("(Game Settings > Security) for realistic dinos", Color3.fromRGB(255, 190, 90))
+			task.wait(6)
+		end
+	end)
+end

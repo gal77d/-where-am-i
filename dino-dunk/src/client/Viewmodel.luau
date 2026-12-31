@@ -213,7 +213,7 @@ function Viewmodel.step(dt: number, camera: CFrame, focus: number, moveSpeed: nu
 
 	local root = camera * cf
 	ballWorld = root.Position
-	Rig.solve(r, root, pose, Vector3.one, cframes)
+	Rig.solve(r, root, pose, cframes)
 	workspace:BulkMoveTo(parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 end
 

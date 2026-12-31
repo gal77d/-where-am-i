@@ -3,21 +3,41 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "Shared": { "$path": "src/shared" },
+      "Shared": {
+        "$path": "src/shared"
+      },
       "Remotes": {
         "$className": "Folder",
-        "Shoot": { "$className": "RemoteEvent" },
-        "Reload": { "$className": "RemoteEvent" },
-        "Shop": { "$className": "RemoteEvent" },
-        "ShotResult": { "$className": "RemoteEvent" },
-        "ShotFX": { "$className": "RemoteEvent" },
-        "Announce": { "$className": "RemoteEvent" },
-        "Rebirth": { "$className": "RemoteEvent" },
-        "Chest": { "$className": "RemoteEvent" }
+        "Shoot": {
+          "$className": "RemoteEvent"
+        },
+        "Reload": {
+          "$className": "RemoteEvent"
+        },
+        "Shop": {
+          "$className": "RemoteEvent"
+        },
+        "ShotResult": {
+          "$className": "RemoteEvent"
+        },
+        "ShotFX": {
+          "$className": "RemoteEvent"
+        },
+        "Announce": {
+          "$className": "RemoteEvent"
+        },
+        "Rebirth": {
+          "$className": "RemoteEvent"
+        },
+        "Chest": {
+          "$className": "RemoteEvent"
+        }
       }
     },
     "ServerScriptService": {
-      "Server": { "$path": "src/server" }
+      "Server": {
+        "$path": "src/server"
+      }
     },
     "StarterPlayer": {
       "$properties": {
@@ -25,45 +45,98 @@
         "CharacterWalkSpeed": 18
       },
       "StarterPlayerScripts": {
-        "Client": { "$path": "src/client" }
+        "Client": {
+          "$path": "src/client"
+        }
       }
     },
     "Players": {
-      "$properties": { "CharacterAutoLoads": false }
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
     },
     "Workspace": {
-      "$properties": { "StreamingEnabled": false },
-      "Map": { "$className": "Folder" },
-      "Dinos": { "$className": "Folder" },
-      "Pets": { "$className": "Folder" }
+      "$properties": {
+        "StreamingEnabled": false
+      },
+      "Map": {
+        "$className": "Folder"
+      },
+      "Dinos": {
+        "$className": "Folder"
+      },
+      "Pets": {
+        "$className": "Folder"
+      }
     },
     "Lighting": {
       "$properties": {
-        "Ambient": [0.47, 0.47, 0.55],
-        "OutdoorAmbient": [0.55, 0.57, 0.65],
-        "Brightness": 2.5,
-        "ClockTime": 14,
+        "Technology": "Future",
+        "Ambient": [
+          0.3,
+          0.31,
+          0.34
+        ],
+        "OutdoorAmbient": [
+          0.46,
+          0.48,
+          0.52
+        ],
+        "Brightness": 2.8,
+        "ClockTime": 15.4,
+        "GeographicLatitude": 28,
         "GlobalShadows": true,
+        "ShadowSoftness": 0.15,
+        "EnvironmentDiffuseScale": 0.7,
+        "EnvironmentSpecularScale": 0.8,
+        "ExposureCompensation": 0.1,
         "FogEnd": 100000
       },
       "Atmosphere": {
         "$className": "Atmosphere",
         "$properties": {
-          "Density": 0.22,
-          "Offset": 0.1,
-          "Color": [0.78, 0.9, 1.0],
-          "Decay": [0.5, 0.65, 0.85],
-          "Glare": 0,
-          "Haze": 0.6
+          "Density": 0.3,
+          "Offset": 0.2,
+          "Color": [
+            0.78,
+            0.82,
+            0.86
+          ],
+          "Decay": [
+            0.55,
+            0.52,
+            0.48
+          ],
+          "Glare": 0.2,
+          "Haze": 1.4
         }
       },
       "Color": {
         "$className": "ColorCorrectionEffect",
-        "$properties": { "Saturation": 0.25, "Contrast": 0.08 }
+        "$properties": {
+          "Saturation": 0.04,
+          "Contrast": 0.08,
+          "TintColor": [
+            1.0,
+            0.985,
+            0.96
+          ]
+        }
       },
       "Bloom": {
         "$className": "BloomEffect",
-        "$properties": { "Intensity": 0.35, "Size": 20, "Threshold": 1.4 }
+        "$properties": {
+          "Intensity": 0.25,
+          "Size": 18,
+          "Threshold": 1.8
+        }
+      },
+      "SunRays": {
+        "$className": "SunRaysEffect",
+        "$properties": {
+          "Intensity": 0.05,
+          "Spread": 0.7
+        }
       }
     }
   }

@@ -1,5 +1,5 @@
 --!strict
--- Draws one dino: builds its blocks, mixes animation clips and plays reactions.
+-- Draws one dino: fetches its sculpted body, mixes animation clips, plants its feet and plays reactions.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Shared = ReplicatedStorage.Shared
@@ -10,6 +10,7 @@ local Motion = require(Shared.Motion)
 local Rig = require(Shared.Rig)
 local Util = require(Shared.Util)
 local Effects = require(script.Parent.Effects)
+local Sculpt = require(script.Parent.Sculpt)
 local Sound = require(script.Parent.Sound)
 
 local DinoView = {}
@@ -26,7 +27,7 @@ DinoView.folder = folder
 DinoView.partInfo = {} :: { [BasePart]: { view: any, head: boolean } }
 
 local WHITE = Color3.new(1, 1, 1)
-local HEAD_BONES = { Head = true, Jaw = true }
+local HEAD_BONES = { Head = true, Jaw = true, SideHeadL = true, SideHeadR = true, SideJawL = true, SideJawR = true }
 local RAINBOW = {
 	Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 170, 60), Color3.fromRGB(255, 235, 90),
 	Color3.fromRGB(100, 225, 120), Color3.fromRGB(90, 180, 255), Color3.fromRGB(190, 110, 255),
@@ -60,8 +61,11 @@ function DinoView.new(inst: Instance)
 	self.flinch = 1
 	self.nextBlink = 1 + math.random() * 3
 	self.emitAt = 0
-	self.lastSquash = Vector3.zero
-	self.eyeOpen = 1
+	self.moves = {} :: { CFrame }
+	self.moving, self.running, self.turn = 0, 0, 0
+	self.shut = 0 -- eyelids
+	self.fade = 1 -- 1 = invisible, dinos fade in
+	self.shownFade = -1
 	self.deadAt = nil :: number?
 	self.holdDeath = 0
 	self.leaveAt = nil :: number?
@@ -76,43 +80,65 @@ function DinoView.new(inst: Instance)
 	self.model = model
 	for i, block in rig.blocks do
 		local p = Rig.makePart(block)
-		if block.tag == nil then
-			p.Color, p.Material = Dinos.paint(block, self.mutation, i, 0)
-		end
 		if block.tag == "ball" then
 			p.CastShadow = block.shape == Enum.PartType.Ball
-		elseif block.tag == nil then
-			-- only chunky blocks cast shadows, the small ones cost more than they add
-			local v = block.size
-			p.CastShadow = v.X * v.Y * v.Z > 0.35 * def.scale ^ 3
-			if self.pet then
-				p.Parent = model
-				self.parts[i] = p
-				continue
-			end
-			p.CanQuery = true
-			DinoView.partInfo[p] = { view = self, head = HEAD_BONES[rig.bones[block.bone].name] == true }
 		else
+			-- invisible boxes for the basketballs to hit
 			p.CastShadow = false
+			if not self.pet then
+				p.CanQuery = true
+				DinoView.partInfo[p] = { view = self, head = HEAD_BONES[rig.bones[block.bone].name] == true }
+			end
 		end
 		p.Parent = model
 		self.parts[i] = p
-	end
-	-- cartoon outline for the special ones
-	local rare = def.rarity == "Epic" or def.rarity == "Mythic" or def.rarity == "Secret" or def.rarity == "Boss"
-	if self.shiny or rare then
-		local line = Instance.new("Highlight")
-		line.FillTransparency = 1
-		line.OutlineColor = if self.shiny then self.shiny.color:Lerp(Color3.new(0, 0, 0), 0.1) else Color3.fromRGB(25, 18, 35)
-		line.DepthMode = Enum.HighlightDepthMode.Occluded
-		line.Parent = model
-		self.outline = line
 	end
 	model.Parent = folder
 	if self.pet then
 		self:petTag()
 	end
+	task.spawn(function()
+		local mesh = Sculpt.get(species, self.mutation)
+		if self.finished then
+			if mesh then
+				mesh:Destroy()
+			end
+			return
+		end
+		if mesh then
+			self:wear(mesh)
+		else
+			for i, block in rig.blocks do
+				if block.tag == "hit" then
+					Sculpt.simple(rig, block, self.parts[i] :: Part)
+				end
+			end
+			self.simple = true
+		end
+		self.shownFade = -1
+		self.readyAt = os.clock()
+	end)
 	return self
+end
+
+-- Puts on the sculpted body and finds the bones that move it.
+function DinoView.wear(self: any, mesh: any)
+	local rig = self.rig
+	self.mesh = mesh
+	self.skin = mesh:FindFirstChildOfClass("SurfaceAppearance")
+	self.meshBones = {}
+	for i, bone in rig.bones do
+		self.meshBones[i] = mesh:FindFirstChild(bone.name, true) or false
+	end
+	self.meshOffset = CFrame.new(0, (rig.low.Y + rig.high.Y) / 2, (rig.low.Z + rig.high.Z) / 2)
+	mesh.CastShadow = true
+	mesh.Transparency = self.fade
+	self.placed = false
+	mesh.CFrame = CFrame.new(self.pos) * self.meshOffset
+	mesh.Parent = self.model
+	if self.bar then
+		self.bar.board.Adornee = mesh
+	end
 end
 
 local function tagLine(board: Instance, text: string, color: Color3, y: number, h: number)
@@ -145,7 +171,7 @@ function DinoView.petTag(self: any)
 	end
 	tagLine(board, self.def.name, Config.RarityColors[self.def.rarity], top, 0.33)
 	tagLine(board, "$" .. Util.short(self.inst:GetAttribute("Income") :: number) .. "/s", Color3.fromRGB(120, 255, 130), top + 0.33, 0.33)
-	board.Adornee = self.parts[1]
+	board.Adornee = self.mesh or self.parts[1]
 	board.Parent = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	self.bar = { board = board }
 end
@@ -196,15 +222,6 @@ function DinoView.onState(self: any, state: string, clock: number)
 	end
 end
 
-local function shadeParts(self: any, white: number)
-	for i, block in self.rig.blocks :: { Rig.Block } do
-		if block.tag == nil then
-			local base = Dinos.paint(block, self.mutation, i, 0)
-			self.parts[i].Color = base:Lerp(WHITE, white)
-		end
-	end
-end
-
 function DinoView.updateBar(self: any)
 	local maxHP = self.inst:GetAttribute("MaxHP") :: number
 	if maxHP <= 1 or self.def.rarity == "Boss" then
@@ -237,17 +254,7 @@ function DinoView.updateBar(self: any)
 	self.bar.fill.BackgroundColor3 = if f > 0.5 then Color3.fromRGB(110, 230, 100) else Color3.fromRGB(255, 130, 70)
 end
 
-local function setDeadEyes(self: any)
-	for i, block in self.rig.blocks do
-		if block.tag == "eye" then
-			self.parts[i].Transparency = 1
-		elseif block.tag == "dead" then
-			self.parts[i].Transparency = 0
-		end
-	end
-end
-
--- Ambient little extras while an dino goes about its day.
+-- Ambient little extras while a dino goes about its day.
 local function emit(self: any, clock: number, speed: number)
 	if clock < self.emitAt then
 		return
@@ -265,9 +272,9 @@ local function emit(self: any, clock: number, speed: number)
 		Effects.puff(self.pos, 1, 0.45 * s)
 		self.emitAt = clock + 0.14
 	end
-	if self.def.look.rainbow and speed > 1 then
+	if self.inst:GetAttribute("Species") == "RainbowRex" and speed > 1 then
 		for i, c in RAINBOW do
-			Effects.piece(self.pos + Vector3.new(0, (4.2 - i * 0.45) * s, 0), Vector3.zero, Vector3.one * 0.6 * s, c, 0.9, { gravity = 0, neon = true, spin = Vector3.zero })
+			Effects.piece(self.pos + Vector3.new(0, self.rig.height * (0.75 - i * 0.06), 0), Vector3.zero, Vector3.one * 0.3 * s, c, 0.7, { gravity = 0, neon = true, spin = Vector3.zero })
 		end
 		self.emitAt = clock + 0.12
 	elseif self.shiny or self.def.rarity == "Mythic" or self.def.rarity == "Secret" then
@@ -297,11 +304,19 @@ function DinoView.finish(self: any)
 	self:destroy()
 end
 
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Include
+local function groundBelow(pos: Vector3): number
+	groundParams.FilterDescendantsInstances = { (workspace :: any).Map }
+	local hit = workspace:Raycast(pos, Vector3.new(0, -120, 0), groundParams)
+	return if hit then hit.Position.Y else pos.Y
+end
+
 function DinoView.startDeath(self: any, clock: number)
 	self.deadAt = clock
 	self.mine = self.inst:GetAttribute("Killer") == Players.LocalPlayer.UserId
-	local kinds = if self.def.rarity == "Boss" then { "Balloon" }
-		elseif self.def.fly then { "Launch", "Balloon", "Tornado" }
+	local kinds = if self.def.rarity == "Boss" then { "FallLeft" }
+		elseif self.def.fly then { "Tumble" }
 		else Animator.DeathKinds
 	local hash = 0
 	for i = 1, #self.id do
@@ -309,7 +324,8 @@ function DinoView.startDeath(self: any, clock: number)
 	end
 	self.deathKind = kinds[hash % #kinds + 1]
 	self.deathPos = self.pos
-	setDeadEyes(self)
+	self.floor = groundBelow(self.pos)
+	self.thud = false
 	-- they fumble their own ball
 	for i, block in self.rig.blocks do
 		if block.tag == "ball" then
@@ -318,9 +334,8 @@ function DinoView.startDeath(self: any, clock: number)
 	end
 	local r = (self.rig.dribble :: Rig.Dribble).radius
 	Effects.piece(self:center(), Vector3.new(math.random(-14, 14), 30, math.random(-14, 14)), Vector3.one * r * 2, Color3.fromRGB(240, 125, 45), 1.6, { ball = true })
-	shadeParts(self, 0)
 	Sound.play("bonk", 1.2 / math.sqrt(self.def.scale), if self.mine then 1 else 0.4)
-	Effects.text(self:center(), ({ "DUNKED!", "BOING!", "SLAM!", "SWISH!", "BONK!" })[math.random(1, 5)], Color3.fromRGB(255, 225, 80), if self.mine then 54 else 30, 0.9)
+	Effects.text(self:center(), ({ "DUNKED!", "KNOCKOUT!", "SLAM!", "SWISH!", "BONK!" })[math.random(1, 5)], Color3.fromRGB(255, 225, 80), if self.mine then 54 else 30, 0.9)
 	Effects.ring(self.pos + Vector3.new(0, 1, 0), 12, 26, 0.6, WHITE)
 	if self.bar then
 		self.bar.board:Destroy()
@@ -350,7 +365,8 @@ function DinoView.update(self: any, dt: number, now: number, clock: number, outP
 	end
 
 	local root: CFrame
-	local squash = Vector3.one
+	local feet = 1
+	local kick = 0
 	local speed = 0
 
 	if state == "Dead" and not self.deadAt and clock >= self.holdDeath then
@@ -359,16 +375,29 @@ function DinoView.update(self: any, dt: number, now: number, clock: number, outP
 
 	if self.deadAt then
 		local t = clock - self.deadAt
-		local offset, sq, clip, popAt = Animator.death(self.deathKind, t, rig.height)
+		local offset, clip, planted, fadeAt, popAt = Animator.death(self.deathKind, t, rig.height, rig.high.X)
+		if self.deathKind == "Tumble" then
+			-- stop at the ground below
+			offset = CFrame.new(0, math.max(offset.Position.Y, self.floor - self.deathPos.Y), 0) * offset.Rotation
+		end
 		if t >= popAt then
-			self.pos = self.deathPos + offset.Position
 			self:finish()
 			return
 		end
 		root = CFrame.new(self.deathPos) * CFrame.Angles(0, self.yaw, 0) * offset
-		self.pos = self.deathPos + offset.Position
-		squash = sq
-		Animator.mix(self.pose, { { clip, 1, t } }, self.phase, scale)
+		self.pos = self.deathPos + Vector3.new(0, offset.Position.Y, 0)
+		if not self.thud and t > (if self.deathKind == "Tumble" then 0.9 else 1.03) then
+			self.thud = true
+			Effects.puff(self.deathPos * Vector3.new(1, 0, 1) + Vector3.new(0, root.Position.Y, 0), 8, scale * 0.9)
+			Sound.play("stomp", 1.4 / math.sqrt(scale), if self.mine then 0.8 else 0.3)
+			local eye = workspace.CurrentCamera.CFrame.Position
+			Effects.shake(math.clamp(scale * 6 / math.max((eye - self.pos).Magnitude, 1), 0, 0.6))
+		end
+		Animator.mix(self.pose, { { clip, 1, t } }, self.phase, rig.size * 0.4)
+		feet = planted
+		self.moving, self.running = 0, 0
+		self.shut = math.clamp((t - 0.5) * 3, 0, 1)
+		self.fade = math.clamp((t - fadeAt) / (popAt - fadeAt), 0, 1)
 	else
 		-- where are we, and which way are we going?
 		local pos = Motion.position(inst, now)
@@ -385,12 +414,18 @@ function DinoView.update(self: any, dt: number, now: number, clock: number, outP
 		end
 		local diff = (target - self.yaw + math.pi) % (2 * math.pi) - math.pi
 		self.yaw += diff * Util.damp(if state == "Run" then 9 else 5, dt)
-		self.lean = Util.lerp(self.lean, math.clamp(diff, -1, 1) * (if def.fly then 0.8 else 0.3), Util.damp(6, dt))
+		self.lean = Util.lerp(self.lean, math.clamp(diff, -1, 1) * (if def.fly then 0.7 else 0.1), Util.damp(5, dt))
+		self.turn = Util.lerp(self.turn, math.clamp(diff, -1, 1), Util.damp(4, dt))
 		-- smooth over the tiny jumps when the server changes its mind
 		self.pos = if (pos - self.pos).Magnitude > 25 then pos else self.pos:Lerp(pos, Util.damp(18, dt))
 
-		local rate = if def.gait == "hop" then math.clamp(speed * 0.6, 7, 13)
-			else math.clamp(speed / (0.5 * scale * math.max(def.look.leg, 0.8)), 4, 21)
+		-- the step cycle follows the real speed, so feet grip the ground
+		self.moving = Util.lerp(self.moving, if speed > 0.5 then 1 else 0, Util.damp(8, dt))
+		self.running = Util.lerp(self.running, if state == "Run" then 1 else 0, Util.damp(6, dt))
+		local rate, step = Animator.stride(rig.size, speed, self.running)
+		if speed > 0.5 then
+			self.step = step
+		end
 		local oldPhase = self.phase
 		self.phase += rate * dt
 		if def.rarity == "Boss" and speed > 0 and math.floor(self.phase / math.pi) ~= math.floor(oldPhase / math.pi) then
@@ -413,60 +448,61 @@ function DinoView.update(self: any, dt: number, now: number, clock: number, outP
 				table.insert(states, { layer.clip, layer.weight, if timed then clock - layer.start else clock + self.offsetT })
 			end
 		end
-		Animator.mix(self.pose, states, self.phase, scale)
+		Animator.mix(self.pose, states, self.phase, rig.size * 0.4)
 		local d = rig.dribble :: Rig.Dribble
 		local mode = if state == "Sleep" then 2 elseif state == "Dance" and not def.fly then 3 else 1
 		for i = 1, 3 do
 			self.ballW[i] += ((if i == mode then 1 else 0) - self.ballW[i]) * Util.damp(7, dt)
 		end
 		self.ballT += dt
-		Animator.dribble(self.pose, d, self.ballT, self.ballW, state == "Move" or state == "Run", scale)
+		kick = Animator.dribble(self.pose, d, self.ballT, self.ballW, state == "Move" or state == "Run", scale)
+		-- the neck leads into a turn and the tail swings out behind
+		local pose = self.pose
+		if pose.Head then
+			pose.Head[2] += self.turn * 0.55
+		end
+		for i, name in { "Tail", "Tail2", "Tail3" } do
+			if pose[name] then
+				pose[name][2] += -self.turn * (0.25 + i * 0.1)
+			end
+		end
 
-		-- pop in with a jelly wobble
-		local age = now - (inst:GetAttribute("SpawnAt") :: number)
-		if age < 1 then
-			local e = math.max(Util.elasticOut(age), 0.02)
-			squash = Vector3.new(2 - e, e, 2 - e) * math.min(age * 6, 1)
-			squash = Vector3.new(math.max(squash.X, 0.02), math.max(squash.Y, 0.02), math.max(squash.Z, 0.02))
-		end
+		-- fade in, fade away
+		self.fade = math.max(0, 1 - (now - (inst:GetAttribute("SpawnAt") :: number)) / 0.7)
 		if self.leaveAt then
-			local k = math.max(1 - (clock - self.leaveAt) / 1.2, 0.02)
-			squash = Vector3.one * k
-			self.yaw += dt * 14
+			self.fade = math.clamp((clock - self.leaveAt) / 1.1, 0, 1)
 		end
+		-- stay hidden until the body is ready
+		self.fade = if self.readyAt then math.max(self.fade, 1 - (clock - self.readyAt) / 0.5) else 1
 		if self.flinch < 1 then
-			self.flinch = math.min(self.flinch + dt * 3, 1)
-			local w = math.sin(self.flinch * math.pi * 3) * (1 - self.flinch) * 0.4
-			squash *= Vector3.new(1 + w, 1 - w, 1 + w)
+			self.flinch = math.min(self.flinch + dt * 2.6, 1)
+			local w = math.sin(self.flinch * math.pi) * (1 - self.flinch) -- head snaps back from the hit
+			pose.Head[1] += w * 1.1
+			pose.Head[3] += w * 0.5
+			pose.Body[3] += w * 0.16
+			pose.Body[5] -= w * 0.12 * rig.size
+			pose.Jaw = pose.Jaw or { 0, 0, 0, 0, 0, 0 }
+			pose.Jaw[1] -= w * 0.8
 		end
 		if self.flash > 0 then
 			self.flash = math.max(0, self.flash - dt * 5)
-			shadeParts(self, self.flash)
-		end
-		if self.mutation == "Rainbow" and self.flash <= 0 and clock > (self.nextHue or 0) then
-			self.nextHue = clock + 0.12
-			for i, block in rig.blocks do
-				if block.tag == nil then
-					self.parts[i].Color = Dinos.paint(block, "Rainbow", i, clock * 0.25)
-				end
-			end
 		end
 		root = CFrame.new(self.pos) * CFrame.Angles(0, self.yaw, self.lean)
 		emit(self, clock, speed)
 
 		-- blink
-		local open = 1
+		local shut = 0
 		if state == "Sleep" then
-			open = 0.15
+			shut = 1
 		elseif state == "Scared" then
-			open = 1.45
+			shut = 0
 		elseif clock > self.nextBlink then
-			open = 0.12
-			if clock > self.nextBlink + 0.12 then
-				self.nextBlink = clock + 1.5 + math.random() * 4
+			shut = 1
+			if clock > self.nextBlink + 0.11 then
+				self.nextBlink = clock + 1.8 + math.random() * 4.5
 			end
 		end
-		self.newEye = open
+		self.shut += (shut - self.shut) * Util.damp(if state == "Sleep" then 3 else 38, dt)
 	end
 
 	-- Save work: skip dinos behind the camera, and move far ones less often unless zoomed in.
@@ -485,22 +521,61 @@ function DinoView.update(self: any, dt: number, now: number, clock: number, outP
 	end
 
 	self.placed = true
-	Rig.solve(rig, root, self.pose, squash, self.cframes, self.bones)
-	local eye = self.newEye or 1
-	if (squash - self.lastSquash).Magnitude > 0.004 or eye ~= self.eyeOpen then
-		self.lastSquash = squash
-		self.eyeOpen = eye
-		for i, block in rig.blocks do
-			local size = block.size * squash
-			if block.tag == "eye" then
-				size *= Vector3.new(1, eye, 1)
+	Animator.blink(self.pose, self.shut)
+	Animator.plant(rig, self.pose, { phase = self.phase, step = self.step or 0, move = self.moving, run = self.running, weight = if def.fly then 0 else feet, kick = kick })
+	Rig.solve(rig, root, self.pose, self.cframes, self.bones, self.moves)
+
+	local mesh = self.mesh
+	if mesh then
+		for i, bone in self.meshBones do
+			if bone then
+				bone.Transform = self.moves[i]
 			end
-			self.parts[i].Size = size
+		end
+		table.insert(outParts, mesh)
+		table.insert(outCF, root * self.meshOffset)
+		if self.mutation == "Rainbow" and clock > (self.nextHue or 0) then
+			self.nextHue = clock + 0.08
+			local tint = Color3.fromHSV((clock * 0.12 + self.offsetT) % 1, 0.62, 1)
+			mesh.Color = tint
+			if self.skin then
+				self.skin.Color = tint
+			end
 		end
 	end
-	for i, p in self.parts do
-		table.insert(outParts, p)
-		table.insert(outCF, self.cframes[i])
+	if self.fade ~= self.shownFade then
+		self.shownFade = self.fade
+		if mesh then
+			mesh.Transparency = self.fade
+		end
+		for i, block in rig.blocks do
+			if block.tag == "ball" then
+				self.parts[i].Transparency = if self.deadAt then 1 else self.fade
+			elseif self.simple then
+				self.parts[i].Transparency = self.fade
+			end
+		end
+	end
+	-- a quick bright flash when hit
+	if self.flash > 0.02 then
+		if not self.glow then
+			self.glow = Instance.new("Highlight")
+			self.glow.OutlineTransparency = 1
+			self.glow.FillColor = WHITE
+			self.glow.DepthMode = Enum.HighlightDepthMode.Occluded
+			self.glow.Parent = self.model
+		end
+		self.glow.FillTransparency = 1 - self.flash * 0.65
+	elseif self.glow then
+		self.glow:Destroy()
+		self.glow = nil
+	end
+	local boxes = not self.pet or not mesh
+	for i, block in rig.blocks do
+		if boxes or block.tag == "ball" then
+			table.insert(outParts, self.parts[i])
+			table.insert(outCF, self.cframes[i])
+		end
 	end
 end
 

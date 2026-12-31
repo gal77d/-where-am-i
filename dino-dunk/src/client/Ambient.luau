@@ -1,5 +1,5 @@
 --!strict
--- Keeps the world wiggling: trees, flowers, flags, windmill, drifting clouds and butterflies.
+-- Keeps the world wiggling: trees, flowers, flags, windmill, clouds and butterflies.
 local CollectionService = game:GetService("CollectionService")
 
 local Ambient = {}
@@ -8,7 +8,6 @@ type Swayer = { part: BasePart, base: CFrame, amount: number, seed: number }
 local swayers: { Swayer } = {}
 local flags: { { part: BasePart, base: CFrame, index: number } } = {}
 local blades: { { part: BasePart, hub: CFrame, rel: CFrame } } = {}
-local clouds: { { part: BasePart, offset: Vector3, group: any } } = {}
 local flies: { any } = {}
 local parts: { BasePart } = {}
 local cframes: { CFrame } = {}
@@ -53,15 +52,14 @@ function Ambient.start()
 		local hub = p:GetAttribute("Hub") :: CFrame
 		table.insert(blades, { part = p, hub = hub, rel = hub:ToObjectSpace(p.CFrame) })
 	end)
-	for _ = 1, 14 do
-		local group = { x = math.random(-450, 450), y = math.random(135, 200), z = math.random(-700, 300), speed = math.random(4, 9), seed = math.random() * 9 }
-		for j = 1, math.random(3, 5) do
-			local s = math.random(24, 48)
-			table.insert(clouds, { part = block(Vector3.new(s, s * 0.4, s * 0.7), Color3.fromRGB(255, 255, 255)),
-				offset = Vector3.new((j - 2.5) * 20, math.random(-4, 6), math.random(-10, 10)), group = group })
-		end
-	end
-	local colors = { Color3.fromRGB(255, 150, 60), Color3.fromRGB(110, 190, 255), Color3.fromRGB(255, 120, 200), Color3.fromRGB(255, 235, 110) }
+	-- real drifting clouds
+	pcall(function()
+		local terrain = workspace.Terrain :: any
+		local sky = terrain:FindFirstChildOfClass("Clouds") or Instance.new("Clouds")
+		sky.Cover, sky.Density, sky.Color = 0.58, 0.5, Color3.fromRGB(255, 252, 246)
+		sky.Parent = terrain
+	end)
+	local colors = { Color3.fromRGB(206, 118, 50), Color3.fromRGB(96, 130, 170), Color3.fromRGB(226, 220, 204), Color3.fromRGB(214, 182, 84) }
 	for i = 1, 12 do
 		local c = colors[i % 4 + 1]
 		table.insert(flies, {
@@ -92,11 +90,6 @@ function Ambient.step()
 	end
 	for _, b in blades do
 		push(b.part, b.hub * CFrame.Angles(0, 0, -t * 0.8) * b.rel)
-	end
-	for _, c in clouds do
-		local g = c.group
-		local x = (g.x + t * g.speed + 500) % 1000 - 500
-		push(c.part, CFrame.new(Vector3.new(x, g.y + math.sin(t * 0.4 + g.seed) * 3, g.z) + c.offset))
 	end
 	for _, f in flies do
 		local s = t * 0.7 + f.seed

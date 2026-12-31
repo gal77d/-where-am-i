@@ -66,16 +66,16 @@ for _, m in Config.Mutations do
 end
 
 -- The canyon: eight zones in a row. Further away = rarer dinos, tougher dinos, more money.
-export type Zone = { name: string, floor: Color3, floor2: Color3, wall: Color3, theme: string }
+export type Zone = { name: string, floor: Color3, floor2: Color3, wall: Color3, rock: Color3, theme: string }
 Config.Zones = {
-	{ name = "ROOKIE GRASS", floor = rgb(96, 205, 72), floor2 = rgb(112, 220, 84), wall = rgb(96, 205, 72), theme = "grass" },
-	{ name = "LIME MEADOW", floor = rgb(168, 220, 62), floor2 = rgb(182, 232, 78), wall = rgb(140, 212, 66), theme = "meadow" },
-	{ name = "SUNNY DUNES", floor = rgb(250, 206, 74), floor2 = rgb(255, 218, 98), wall = rgb(214, 206, 74), theme = "desert" },
-	{ name = "TEAL SWAMP", floor = rgb(38, 178, 146), floor2 = rgb(50, 194, 160), wall = rgb(52, 176, 116), theme = "swamp" },
-	{ name = "BONE CANYON", floor = rgb(238, 142, 82), floor2 = rgb(246, 158, 98), wall = rgb(214, 140, 84), theme = "bones" },
-	{ name = "FROZEN COURT", floor = rgb(150, 218, 250), floor2 = rgb(172, 230, 255), wall = rgb(206, 238, 255), theme = "ice" },
-	{ name = "LAVA LEAGUE", floor = rgb(92, 58, 66), floor2 = rgb(106, 68, 74), wall = rgb(128, 72, 72), theme = "lava" },
-	{ name = "COSMIC FINALS", floor = rgb(82, 52, 170), floor2 = rgb(98, 64, 190), wall = rgb(120, 80, 214), theme = "cosmic" },
+	{ name = "ROOKIE GRASS", floor = rgb(98, 122, 60), floor2 = rgb(84, 108, 52), wall = rgb(92, 114, 56), rock = rgb(122, 108, 90), theme = "grass" },
+	{ name = "LIME MEADOW", floor = rgb(126, 138, 68), floor2 = rgb(108, 124, 58), wall = rgb(116, 130, 62), rock = rgb(130, 116, 94), theme = "meadow" },
+	{ name = "SUNNY DUNES", floor = rgb(208, 178, 124), floor2 = rgb(194, 162, 110), wall = rgb(200, 168, 114), rock = rgb(178, 134, 92), theme = "desert" },
+	{ name = "MURKY SWAMP", floor = rgb(82, 78, 58), floor2 = rgb(74, 92, 50), wall = rgb(72, 90, 50), rock = rgb(88, 86, 74), theme = "swamp" },
+	{ name = "BONE CANYON", floor = rgb(186, 134, 94), floor2 = rgb(166, 116, 80), wall = rgb(180, 122, 82), rock = rgb(162, 98, 64), theme = "bones" },
+	{ name = "FROZEN COURT", floor = rgb(218, 226, 232), floor2 = rgb(178, 204, 218), wall = rgb(224, 232, 238), rock = rgb(150, 176, 192), theme = "ice" },
+	{ name = "LAVA LEAGUE", floor = rgb(70, 62, 60), floor2 = rgb(96, 62, 50), wall = rgb(74, 64, 62), rock = rgb(62, 54, 54), theme = "lava" },
+	{ name = "COSMIC FINALS", floor = rgb(66, 62, 84), floor2 = rgb(52, 48, 72), wall = rgb(74, 68, 96), rock = rgb(58, 54, 74), theme = "cosmic" },
 } :: { Zone }
 Config.ZoneLength = 80
 Config.LaneHalf = 48 -- half the width of the canyon floor

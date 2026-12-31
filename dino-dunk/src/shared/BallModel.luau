@@ -57,8 +57,8 @@ local Style: { [string]: (rig: Rig.Rig, ball: Config.Ball) -> () } = {}
 
 function Style.Street(rig, ball)
 	-- well-loved playground ball: scuffs and a plaster
-	sphere(rig, 1, ball.body)
-	seams(rig, ball.accent, 0.07)
+	sphere(rig, 1, ball.body, { material = Enum.Material.Leather })
+	seams(rig, ball.accent, 0.05)
 	for i = 0, 4 do
 		stud(rig, "Ball", spread(i * 2 + 1, 12), v3(0.24, 0.16, 0.03), 0, ball.body:Lerp(BLACK, 0.18), nil, i)
 	end
@@ -203,21 +203,36 @@ function BallModel.build(ball: Config.Ball, skin: Color3?): Rig.Rig
 	if skin then
 		local band = ball.accent
 		for name, side in { HandR = 1, HandL = -1 } :: { [string]: any } do
-			-- square Roblox hands gripping the ball from the side, forearm heading back to the camera
+			-- a real hand holding the ball from the side, forearm heading back to the camera
 			Rig.bone(rig, name, nil, v3(side * 0.95, -0.35, 0.3))
 			local tilt = CFrame.Angles(0.45, side * 0.35, 0)
-			local function box(size: Vector3, pos: Vector3, color: Color3, material: Enum.Material?)
-				local p = v3(side * 1.12, -0.55, 0.55) + tilt * v3(side * pos.X, pos.Y, pos.Z)
-				Rig.block(rig, name, size, p, color, { rot = tilt, material = material, name = "Arm" })
+			local function limb(a: Vector3, b: Vector3, r: number, color: Color3, material: Enum.Material?, bare: boolean?)
+				local home = v3(side * 1.12, -0.55, 0.55)
+				local from = home + tilt * v3(side * a.X, a.Y, a.Z)
+				local to = home + tilt * v3(side * b.X, b.Y, b.Z)
+				local x = (to - from).Unit
+				local z = x:Cross(v3(0, 1, 0)).Unit
+				Rig.block(rig, name, v3((to - from).Magnitude, r * 2, r * 2), (from + to) / 2, color,
+					{ rot = CFrame.fromMatrix(Vector3.zero, x, z:Cross(x), z), shape = TUBE, material = material, name = "Arm" })
+				if not bare then -- round joint
+					Rig.block(rig, name, Vector3.one * r * 2, to, color, { shape = SPHERE, material = material, name = "Arm" })
+				end
 			end
-			box(v3(0.42, 0.78, 0.8), v3(0, 0, 0), skin)
+			local wrist = v3(0.05, -0.02, 0.5)
 			for i = 0, 3 do
-				box(v3(0.2, 0.17, 0.62), v3(-0.04, 0.33 - i * 0.2, -0.62), skin:Lerp(WHITE, 0.06))
+				local y = 0.3 - i * 0.2
+				local knuckle = v3(0, y, -0.26 + math.abs(i - 1.2) * 0.05)
+				limb(wrist + v3(0, y * 0.45, 0), knuckle, 0.155, skin)
+				limb(knuckle, v3(-0.03, y * 1.08, -0.66), 0.105, skin)
+				limb(v3(-0.03, y * 1.08, -0.66), v3(-0.2, y * 1.12, -0.96 + math.abs(i - 1.3) * 0.07), 0.09, skin:Lerp(rgb(255, 170, 150), 0.12))
 			end
-			box(v3(0.18, 0.45, 0.24), v3(-0.14, 0.5, -0.05), skin:Lerp(WHITE, 0.06))
-			box(v3(0.74, 0.86, 0.42), v3(0.04, -0.02, 0.62), WHITE)
-			box(v3(0.78, 0.3, 0.44), v3(0.04, -0.02, 0.62), band)
-			box(v3(0.66, 0.78, 3), v3(0.04, -0.02, 2.2), skin:Lerp(BLACK, 0.04))
+			limb(wrist + v3(-0.04, 0.12, -0.1), v3(-0.1, 0.44, -0.02), 0.15, skin) -- thumb
+			limb(v3(-0.1, 0.44, -0.02), v3(-0.2, 0.62, -0.32), 0.11, skin:Lerp(rgb(255, 170, 150), 0.1))
+			limb(v3(0.05, -0.02, 0.62), v3(0.05, -0.02, 1.0), 0.37, WHITE, Enum.Material.Fabric, true) -- sweatband
+			limb(v3(0.05, -0.02, 0.74), v3(0.05, -0.02, 0.88), 0.385, band, Enum.Material.Fabric, true)
+			for i = 0, 7 do -- forearm, thicker towards the elbow
+				limb(v3(0.05, -0.02 - i * 0.01, 0.45 + i * 0.4), v3(0.05, -0.03 - i * 0.01, 0.87 + i * 0.4), 0.27 + math.sin(math.min(i / 6, 1) * pi / 2) * 0.17, skin, nil, true)
+			end
 		end
 	end
 	rig.height = 2

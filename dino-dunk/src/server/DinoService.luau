@@ -40,16 +40,37 @@ local function clearPath(a: Vector3, b: Vector3, pad: number): boolean
 	return true
 end
 
+-- True if walking from a to b would push this dino through another one.
+local function crowded(me: Dino?, species: string, a: Vector3, b: Vector3): boolean
+	local size = Dinos.radius(species)
+	local ab = (b - a) * FLAT
+	local len2 = math.max(ab:Dot(ab), 0.001)
+	for _, other in DinoService.dinos do
+		if other ~= me and not other.def.fly and other.def.rarity ~= "Boss" then
+			local room = (size + Dinos.radius(other.species)) * 0.62
+			for _, p in { Motion.position(other.inst, DinoService.now()), other.inst:GetAttribute("To") :: Vector3 } do
+				local ao = (p - a) * FLAT
+				local t = math.clamp(ao:Dot(ab) / len2, 0, 1)
+				-- if they already stand close, walking apart is fine
+				if (len2 <= 0.001 or t > 0.15) and (ao - ab * t).Magnitude < room then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 local function flightHeight(ground: number): number
 	return ground + rng:NextNumber(14, 26)
 end
 
-local function randomSpot(def: Dinos.Species): Vector3
+local function randomSpot(species: string, def: Dinos.Species): Vector3
 	local near, far, ground = Config.zone(def.zone)
 	local wide = Config.LaneHalf - 7
-	for _ = 1, 30 do
+	for try = 1, 40 do
 		local p = Vector3.new(rng:NextNumber(-wide, wide), if def.fly then flightHeight(ground) else ground, rng:NextNumber(far + 8, near - 8))
-		if def.fly or clearPath(p, p, 4) then
+		if def.fly or (clearPath(p, p, 4) and (try > 30 or not crowded(nil, species, p, p))) then
 			return p
 		end
 	end
@@ -82,7 +103,8 @@ local function wander(a: Dino, run: boolean, awayFrom: Vector3?)
 	local near, far, ground = Config.zone(def.zone)
 	local wide = Config.LaneHalf - 7
 	local pos = Motion.position(a.inst, DinoService.now())
-	for _ = 1, 14 do
+	local pad = if def.fly then 0 else math.clamp(Dinos.rig(a.species).high.X, 2.5, 6)
+	for try = 1, 24 do
 		local angle = rng:NextNumber(0, math.pi * 2)
 		if awayFrom then
 			local d = pos - awayFrom
@@ -93,7 +115,7 @@ local function wander(a: Dino, run: boolean, awayFrom: Vector3?)
 		local target = Vector3.new(
 			math.clamp(pos.X + math.cos(angle) * dist, -wide, wide), y,
 			math.clamp(pos.Z + math.sin(angle) * dist, far + 8, near - 8))
-		if (target - pos).Magnitude > 8 and (def.fly or def.rarity == "Boss" or clearPath(pos, target, 2.5)) then
+		if (target - pos).Magnitude > 8 and (def.fly or def.rarity == "Boss" or (clearPath(pos, target, if try > 16 then 2 else pad) and (run or try > 20 or not crowded(a, a.species, pos, target)))) then
 			moveTo(a, target, if run then def.run else def.walk, if run then "Run" else "Move")
 			return
 		end
@@ -154,7 +176,7 @@ end
 function DinoService.spawn(species: string, forced: string?): Dino
 	local def = Dinos.Species[species]
 	local boss = def.rarity == "Boss"
-	local pos = randomSpot(def)
+	local pos = randomSpot(species, def)
 	local mutation = forced or if boss then "" else rollMutation()
 	local id = HttpService:GenerateGUID(false)
 	local inst = Instance.new("Configuration")

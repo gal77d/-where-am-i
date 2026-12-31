@@ -188,9 +188,10 @@ local function stepThrow(th: Throw, dt: number): boolean
 	local t = os.clock()
 	BallModel.pose(th.pose, t * 2.5, t * 15)
 	local facing = if Vector3.new(th.vel.X, 0, th.vel.Z).Magnitude > 0.5 then math.atan2(-th.vel.X, -th.vel.Z) else 0
-	Rig.solve(th.rig, CFrame.new(th.pos) * CFrame.Angles(0, facing, 0), th.pose, squash, th.cframes)
+	Rig.solve(th.rig, CFrame.new(th.pos) * CFrame.Angles(0, facing, 0), th.pose, th.cframes)
 	if squash.X < 1 then
 		for i, block in th.rig.blocks do
+			th.cframes[i] = th.cframes[i].Rotation + th.pos:Lerp(th.cframes[i].Position, squash.X)
 			th.parts[i].Size = block.size * squash.X
 		end
 	end

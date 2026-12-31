@@ -11,6 +11,7 @@ local Dinos = require(Shared.Dinos)
 local BallModel = require(Shared.BallModel)
 local Rig = require(Shared.Rig)
 local Util = require(Shared.Util)
+local Sculpt = require(script.Parent.Sculpt)
 local Sound = require(script.Parent.Sound)
 
 local Hud = {}
@@ -150,25 +151,69 @@ end
 local function portrait(parent: Instance, species: string, mutation: string, unknown: boolean, z: number): any
 	local view = make("ViewportFrame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Ambient = rgb(200, 200, 215), LightColor = WHITE, LightDirection = Vector3.new(1, -1.5, 0.8), ZIndex = z }, nil)
 	local rig = Dinos.rig(species)
-	local cframes: { CFrame } = {}
-	Rig.solve(rig, CFrame.Angles(0, math.pi + 0.6, 0), {}, Vector3.one, cframes)
-	for i, block in rig.blocks do
-		if block.tag ~= "dead" and block.tag ~= "ball" then
-			local p = Rig.makePart(block)
-			if unknown then
-				p.Color, p.Material = rgb(24, 20, 36), Enum.Material.SmoothPlastic
-			elseif block.tag == nil then
-				p.Color, p.Material = Dinos.paint(block, mutation, i, 0)
+	local turn = CFrame.Angles(0, math.pi + 0.75, 0)
+	view.Parent = parent -- before the mesh: it can be ready at once, and only goes into pictures still on screen
+	task.spawn(function()
+		local mesh = Sculpt.get(species, mutation)
+		if not view.Parent then
+			if mesh then
+				mesh:Destroy()
 			end
-			p.CFrame = cframes[i]
-			p.Parent = view
+			return
 		end
+		if mesh then
+			if unknown then
+				mesh:ClearAllChildren()
+				mesh.TextureContent = (Content :: any).none
+				mesh.Color = rgb(24, 20, 36)
+			end
+			mesh.CFrame = turn * CFrame.new((rig.low + rig.high) * Vector3.new(0, 0.5, 0.5))
+			mesh.Parent = view
+		else
+			local cframes: { CFrame } = {}
+			Rig.solve(rig, turn, {}, cframes)
+			for i, block in rig.blocks do
+				if block.tag == "hit" then
+					local p = Rig.makePart(block)
+					Sculpt.simple(rig, block, p)
+					if unknown then
+						p.Color = rgb(24, 20, 36)
+					end
+					p.CFrame = cframes[i]
+					p.Parent = view
+				end
+			end
+		end
+	end)
+	-- move the camera until the whole body just fits in the picture
+	local cframes: { CFrame } = {}
+	Rig.solve(rig, turn, {}, cframes)
+	local back = Vector3.new(0, 0.12, 1).Unit
+	local mid, far = Vector3.new(0, rig.height * 0.5, 0), (rig.high - rig.low).Magnitude * 2
+	for _ = 1, 5 do
+		local eye = CFrame.lookAt(mid + back * far, mid)
+		local x0: number = math.huge
+		local x1: number = -math.huge
+		local y0: number = math.huge
+		local y1: number = -math.huge
+		for i, block in rig.blocks do
+			if block.tag == "hit" then
+				for corner = 0, 7 do
+					local out = Vector3.new(if corner % 2 == 0 then 0.42 else -0.42, if corner % 4 < 2 then 0.42 else -0.42, if corner < 4 then 0.42 else -0.42)
+					local at = eye:PointToObjectSpace(cframes[i] * (block.size * out))
+					local x, y = at.X / -at.Z, at.Y / -at.Z
+					x0 = math.min(x0, x)
+					x1 = math.max(x1, x)
+					y0 = math.min(y0, y)
+					y1 = math.max(y1, y)
+				end
+			end
+		end
+		mid += (eye.RightVector * (x0 + x1) + eye.UpVector * (y0 + y1)) / 2 * far
+		far *= math.max(x1 - x0, y1 - y0) / 2 / (math.tan(math.rad(15)) * 0.86)
 	end
-	local reach = math.max(rig.height * 1.12, Dinos.radius(species) * 1.55)
-	local mid = Vector3.new(0, rig.height * 0.5, 0)
-	local cam = make("Camera", { FieldOfView = 30, CFrame = CFrame.lookAt(mid + Vector3.new(0, 0.12, 1).Unit * reach * 1.95, mid) }, view)
+	local cam = make("Camera", { FieldOfView = 30, CFrame = CFrame.lookAt(mid + back * far, mid) }, view)
 	view.CurrentCamera = cam
-	view.Parent = parent
 	return view
 end
 
@@ -758,7 +803,7 @@ function Hud.step(dt: number, focus: number)
 		for i, ball in Config.Balls do
 			local c = ui.cards[ball.id]
 			BallModel.pose(c.pose, t + i, t * 1.2)
-			Rig.solve(c.rig, CFrame.identity, c.pose, Vector3.one, c.cframes)
+			Rig.solve(c.rig, CFrame.identity, c.pose, c.cframes)
 			for k, part in c.parts do
 				part.CFrame = c.cframes[k]
 			end

@@ -4,18 +4,24 @@
 -- The dinos, the basketballs and the first-person hands all use it.
 local Rig = {}
 
--- copy = another bone whose animation this one follows (extra heads)
-export type Bone = { name: string, parent: number, offset: Vector3, copy: string? }
+-- copy = the animated bone this one follows, share = how much of it, still = ignore its movement,
+-- rest = extra tilt that is always there (jaws are sculpted open so they can close)
+export type Bone = { name: string, parent: number, offset: Vector3, copy: string?, share: number?, still: boolean?, rest: number? }
 export type Block = {
 	name: string, bone: number, size: Vector3, offset: CFrame, color: Color3,
-	material: Enum.Material, shape: Enum.PartType, tag: string?, transparency: number,
+	material: Enum.Material, shape: Enum.PartType, tag: string?, transparency: number, index: number,
 }
+-- hip, knee, ankle and ball of the foot in the standing pose
+export type Leg = { name: string, bones: { string }, joints: { Vector3 }, side: number, front: boolean }
 -- top = how high the ball bounces, spinY = where it sits when spun on a claw
 export type Dribble = { top: number, radius: number, kind: string, x: number, spinY: number }
 export type Rig = {
 	bones: { Bone }, index: { [string]: number }, pivots: { [string]: Vector3 },
 	blocks: { Block }, height: number, headPos: Vector3, headRadius: number,
 	dribble: Dribble?,
+	-- sculpted dinos only
+	legs: { Leg }, meshRight: { number }, meshLeft: { number }, snout: Vector3, size: number, low: Vector3, high: Vector3,
+	tint: Color3, dark: Color3,
 }
 -- rx, ry, rz (radians), px, py, pz (studs)
 export type Channel = { number }
@@ -25,6 +31,8 @@ function Rig.new(): Rig
 	return {
 		bones = {}, index = {}, pivots = {}, blocks = {},
 		height = 1, headPos = Vector3.zero, headRadius = 1, dribble = nil,
+		legs = {}, meshRight = {}, meshLeft = {}, snout = Vector3.zero, size = 1, low = Vector3.zero, high = Vector3.zero,
+		tint = Color3.new(1, 1, 1), dark = Color3.new(1, 1, 1),
 	}
 end
 
@@ -53,6 +61,7 @@ function Rig.block(rig: Rig, bone: string, size: Vector3, pos: Vector3, color: C
 		shape = e.shape or Enum.PartType.Block,
 		tag = e.tag,
 		transparency = e.transparency or 0,
+		index = #rig.blocks + 1,
 	}
 	table.insert(rig.blocks, block)
 	return block
@@ -81,22 +90,38 @@ function Rig.scaled(rig: Rig, s: number): Rig
 	return out
 end
 
--- Writes one world CFrame per block into `out`. `squash` stretches the model around its feet.
-function Rig.solve(rig: Rig, root: CFrame, pose: Pose, squash: Vector3, out: { CFrame }, boneOut: { CFrame }?)
+-- Writes one world CFrame per block into `out`. `moves` gets each bone's own change, for skinned meshes.
+function Rig.solve(rig: Rig, root: CFrame, pose: Pose, out: { CFrame }, boneOut: { CFrame }?, moves: { CFrame }?)
 	local world: { CFrame } = boneOut or {}
 	for i, bone in rig.bones do
 		local ch = pose[bone.copy or bone.name]
+		local rest = bone.rest or 0
 		local cf: CFrame
 		if ch then
-			cf = CFrame.new(bone.offset + Vector3.new(ch[4], ch[5], ch[6])) * CFrame.fromEulerAnglesYXZ(ch[1], ch[2], ch[3])
+			local k = bone.share or 1
+			cf = CFrame.fromEulerAnglesYXZ(ch[1] * k + rest, ch[2] * k, ch[3] * k)
+			if not bone.still then
+				cf = CFrame.new(ch[4], ch[5], ch[6]) * cf
+			end
 		else
-			cf = CFrame.new(bone.offset)
+			cf = CFrame.fromEulerAnglesYXZ(rest, 0, 0)
 		end
+		if moves then
+			moves[i] = cf
+		end
+		cf = CFrame.new(bone.offset) * cf
 		world[i] = if bone.parent > 0 then world[bone.parent] * cf else cf
 	end
+	-- balancing act: the ball leaves the ground and sits on the tip of the snout
+	local ball = pose.Ball
+	if ball and (ball[7] or 0) > 0.001 then
+		local at = rig.index.Ball
+		local nose = (world[rig.index.Head] * CFrame.new(rig.snout - rig.pivots.Head)).Position + Vector3.new(0, (rig.dribble :: Dribble).radius * 0.95, 0)
+		local now = world[at]
+		world[at] = now.Rotation + now.Position:Lerp(nose, ball[7])
+	end
 	for i, block in rig.blocks do
-		local cf = world[block.bone] * block.offset
-		out[i] = root * (cf.Rotation + cf.Position * squash)
+		out[i] = root * world[block.bone] * block.offset
 	end
 end
 
