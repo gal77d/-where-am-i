@@ -1,5 +1,5 @@
 {
-  "name": "AnimalSniper",
+  "name": "DinoDunk",
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
@@ -32,7 +32,7 @@
     "Workspace": {
       "$properties": { "StreamingEnabled": false },
       "Map": { "$className": "Folder" },
-      "Animals": { "$className": "Folder" }
+      "Dinos": { "$className": "Folder" }
     },
     "Lighting": {
       "$properties": {

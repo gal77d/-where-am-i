@@ -1,6 +1,6 @@
 --!strict
 -- The server only says "walk from A to B starting at T". Everyone then works out the exact
--- position with the same maths, so animals glide smoothly without spamming the network.
+-- position with the same maths, so dinos glide smoothly without spamming the network.
 local Motion = {}
 
 function Motion.set(inst: Instance, from: Vector3, to: Vector3, start: number, duration: number)

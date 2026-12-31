@@ -1,23 +1,23 @@
 --!strict
--- Saves coins, rifles and quest progress. If loading fails we play on but never overwrite the save.
+-- Saves coins, balls and quest progress. If loading fails we play on but never overwrite the save.
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 
 local PlayerData = {}
 export type Data = {
-	coins: number, bonks: number, rifle: string, owned: { [string]: boolean },
+	coins: number, dunks: number, ball: string, owned: { [string]: boolean },
 	quest: { species: string, goal: number, progress: number, reward: number }?, questsDone: number,
 }
 
 local store: DataStore? = nil
 pcall(function()
-	store = DataStoreService:GetDataStore("AnimalSniper_v1")
+	store = DataStoreService:GetDataStore("DinoDunk_v1")
 end)
 
 local sessions: { [Player]: { data: Data, canSave: boolean } } = {}
 
 local function fresh(): Data
-	return { coins = 0, bonks = 0, rifle = "Popper", owned = { Popper = true }, quest = nil, questsDone = 0 }
+	return { coins = 0, dunks = 0, ball = "Street", owned = { Street = true }, quest = nil, questsDone = 0 }
 end
 
 function PlayerData.load(player: Player): Data
@@ -32,9 +32,9 @@ function PlayerData.load(player: Player): Data
 			for key, value in saved do
 				(data :: any)[key] = value
 			end
-			data.owned.Popper = true
+			data.owned.Street = true
 		elseif not ok then
-			warn("[AnimalSniper] Could not load save, playing without saving:", saved)
+			warn("[DinoDunk] Could not load save, playing without saving:", saved)
 		end
 	end
 	sessions[player] = { data = data, canSave = canSave }
@@ -55,7 +55,7 @@ function PlayerData.save(player: Player)
 		(store :: DataStore):SetAsync("p" .. player.UserId, s.data)
 	end)
 	if not ok then
-		warn("[AnimalSniper] Save failed:", err)
+		warn("[DinoDunk] Save failed:", err)
 	end
 end
 

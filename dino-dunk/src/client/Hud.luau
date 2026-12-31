@@ -1,12 +1,14 @@
 --!strict
--- All 2D UI, built in code: coins, quest, ammo, combo, crosshair, scope, boss bar, banners, shop.
+-- All 2D UI, built in code: coins, quest, ammo, combo, crosshair, focus hoop, boss bar, banners, shop.
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
-local Animals = require(Shared.Animals)
+local Dinos = require(Shared.Dinos)
+local BallModel = require(Shared.BallModel)
+local Rig = require(Shared.Rig)
 local Util = require(Shared.Util)
 local Sound = require(script.Parent.Sound)
 
@@ -89,42 +91,31 @@ local function button(parent: Instance, str: string, color: Color3, props: { [st
 end
 
 -- ------------------------------------------------------------------ building
-local function buildScope()
-	-- A square window centred on screen with a round hole cut from thin strips: chunky pixel edge, no images.
-	local scope = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false }, overlay)
-	local hole = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.92, 0.92), SizeConstraint = Enum.SizeConstraint.RelativeYY }, scope)
-	local dark = { BackgroundColor3 = rgb(12, 11, 18), BorderSizePixel = 0 }
-	local function strip(props)
-		local f = make("Frame", dark, hole)
-		for k, v in props do
-			f[k] = v
-		end
+local ORANGE = rgb(255, 120, 45)
+local CARD_STEP, CARD_TOP = 166, 84
+
+local function buildFocus()
+	-- An orange hoop with a painted backboard square: put the dino in the ring and throw.
+	local focus = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.42, 0.42), SizeConstraint = Enum.SizeConstraint.RelativeYY, Visible = false }, overlay)
+	local function ring(scale: number, thickness: number, color: Color3)
+		local r = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(scale, scale) }, focus)
+		make("UICorner", { CornerRadius = UDim.new(1, 0) }, r)
+		outline(r, thickness, color)
 	end
-	strip({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(0.003, 0.5), Size = UDim2.fromScale(4, 3) })
-	strip({ Position = UDim2.fromScale(0.997, 0.5), AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromScale(4, 3) })
-	strip({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 0.003), Size = UDim2.fromScale(1, 1) })
-	strip({ Position = UDim2.fromScale(0, 0.997), Size = UDim2.fromScale(1, 1) })
-	local rows = 90
-	for i = 0, rows - 1 do
-		local y = (i + 0.5) / rows * 2 - 1
-		local w = (1 - math.sqrt(1 - y * y)) / 2
-		strip({ Position = UDim2.fromScale(0, i / rows), Size = UDim2.new(w, 1, 1 / rows, 1) })
-		strip({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, i / rows), Size = UDim2.new(w, 1, 1 / rows, 1) })
+	ring(1, 13, INK)
+	ring(0.995, 7, ORANGE)
+	-- net knots around the rim
+	for i = 0, 11 do
+		local a = i * math.pi / 6
+		local knot = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5 + math.cos(a) * 0.46, 0.5 + math.sin(a) * 0.46), Size = UDim2.fromOffset(18, 5), Rotation = math.deg(a), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, focus)
+		outline(knot, 1.5)
 	end
-	local ring = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.985, 0.985) }, hole)
-	make("UICorner", { CornerRadius = UDim.new(1, 0) }, ring)
-	outline(ring, 9, rgb(12, 11, 18))
-	local function line(size: UDim2, pos: UDim2, color: Color3?)
-		make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = size, BackgroundColor3 = color or rgb(20, 18, 28), BorderSizePixel = 0 }, hole)
-	end
-	line(UDim2.new(0.44, 0, 0, 3), UDim2.fromScale(0.24, 0.5))
-	line(UDim2.new(0.44, 0, 0, 3), UDim2.fromScale(0.76, 0.5))
-	line(UDim2.new(0, 3, 0.44, 0), UDim2.fromScale(0.5, 0.24))
-	line(UDim2.new(0, 3, 0.44, 0), UDim2.fromScale(0.5, 0.76))
-	line(UDim2.fromOffset(6, 6), UDim2.fromScale(0.5, 0.5), rgb(255, 60, 60))
-	ui.scope = scope
-	ui.scopeScale = make("UIScale", {}, hole)
-	ui.target = text(hole, "", 26, WHITE, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(400, 34) })
+	local dot = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(9, 9), BackgroundColor3 = ORANGE }, focus)
+	round(dot, 5)
+	outline(dot, 2, WHITE)
+	ui.focus = focus
+	ui.focusScale = make("UIScale", {}, focus)
+	ui.target = text(focus, "", 26, WHITE, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, -16), Size = UDim2.fromOffset(500, 34) })
 end
 
 local function buildCrosshair()
@@ -146,60 +137,66 @@ local function buildCrosshair()
 		table.insert(ui.hitBits, f)
 	end
 	ui.hit = h
-	-- cinema bars for the bullet cam
+	-- cinema bars for the ball cam
 	ui.barTop = make("Frame", { BackgroundColor3 = rgb(0, 0, 0), BorderSizePixel = 0, Size = UDim2.fromScale(1, 0) }, overlay)
 	ui.barBottom = make("Frame", { BackgroundColor3 = rgb(0, 0, 0), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0) }, overlay)
 end
 
 local function buildShop()
 	local shade = make("TextButton", { AutoButtonColor = false, Text = "", BackgroundColor3 = rgb(20, 15, 35), BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, Modal = true, ZIndex = 20 }, gui)
-	local panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(1010, 460), BackgroundColor3 = rgb(92, 190, 255), ZIndex = 21 }, shade)
+	local panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(1194, 460), BackgroundColor3 = rgb(92, 190, 255), ZIndex = 21 }, shade)
 	round(panel, 26)
 	outline(panel, 6)
 	ui.shopScale = make("UIScale", { Scale = 0 }, panel)
-	text(panel, "BONK SHOP", 48, WHITE, { Position = UDim2.fromOffset(0, 12), Size = UDim2.new(1, 0, 0, 56), ZIndex = 22 })
+	text(panel, "BALL SHOP", 48, WHITE, { Position = UDim2.fromOffset(0, 12), Size = UDim2.new(1, 0, 0, 56), ZIndex = 22 })
 	button(panel, "X", rgb(255, 85, 85), { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -20, 0, 20), Size = UDim2.fromOffset(54, 54), ZIndex = 23 }, function()
 		Hud.toggleShop(false)
 	end)
 	ui.cards = {}
-	for i, rifle in Config.Rifles do
-		local card = make("Frame", { Position = UDim2.fromOffset(22 + (i - 1) * 195, 84), Size = UDim2.fromOffset(184, 352), BackgroundColor3 = rgb(250, 247, 255), ZIndex = 22 }, panel)
+	for i, ball in Config.Balls do
+		local card = make("Frame", { Position = UDim2.fromOffset(21 + (i - 1) * CARD_STEP, CARD_TOP), Size = UDim2.fromOffset(156, 352), BackgroundColor3 = rgb(250, 247, 255), ZIndex = 22 }, panel)
 		round(card, 18)
 		outline(card, 4)
-		-- mini blocky rifle picture
-		local pic = make("Frame", { Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 0, 92), BackgroundColor3 = rifle.tracer:Lerp(WHITE, 0.55), ZIndex = 23 }, card)
+		-- the real ball, spinning in a little window
+		local pic = make("Frame", { Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 118), BackgroundColor3 = ball.tracer:Lerp(rgb(40, 30, 70), 0.35), ZIndex = 23 }, card)
 		round(pic, 12)
-		local gunPic = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(150, 50), Rotation = -12, ZIndex = 24 }, pic)
-		for _, b in { { 0, 20, 34, 18, rifle.accent }, { 30, 18, 60, 14, rifle.body }, { 88, 21, 46, 6, rgb(50, 50, 60) }, { 130, 18, 14, 12, rifle.accent }, { 46, 6, 40, 8, rgb(50, 50, 60) }, { 60, 31, 12, 15, rgb(50, 50, 60) }, { 36, 30, 9, 15, rifle.body } } :: { { any } } do
-			make("Frame", { Position = UDim2.fromOffset(b[1], b[2]), Size = UDim2.fromOffset(b[3], b[4]), BackgroundColor3 = b[5], BorderSizePixel = 0, ZIndex = 24 }, gunPic)
+		local view = make("ViewportFrame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Ambient = rgb(190, 190, 205), LightColor = WHITE, LightDirection = Vector3.new(-1, -1.5, -0.6), ZIndex = 24 }, pic)
+		local viewCamera = make("Camera", { FieldOfView = 30 }, view)
+		view.CurrentCamera = viewCamera
+		local rig = BallModel.build(ball)
+		local parts: { BasePart } = {}
+		for k, block in rig.blocks do
+			local p = Rig.makePart(block)
+			p.Parent = view
+			parts[k] = p
 		end
-		text(card, rifle.name, 19, WHITE, { Position = UDim2.fromOffset(0, 110), Size = UDim2.new(1, 0, 0, 26), ZIndex = 23 })
-		make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, Text = rifle.blurb, TextSize = 13, TextWrapped = true, TextColor3 = rgb(110, 100, 130), Position = UDim2.fromOffset(10, 137), Size = UDim2.new(1, -20, 0, 32), ZIndex = 23 }, card)
-		for j, stat in { { "Power", rifle.damage / 5 }, { "Speed", 0.62 / rifle.fireTime }, { "Zoom", 9 / rifle.zoom }, { "Mag", rifle.mag / 10 } } do
-			local y = 172 + (j - 1) * 27
-			make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, Text = stat[1], TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = INK, Position = UDim2.fromOffset(14, y), Size = UDim2.fromOffset(60, 20), ZIndex = 23 }, card)
-			local back = make("Frame", { Position = UDim2.fromOffset(72, y + 4), Size = UDim2.fromOffset(98, 12), BackgroundColor3 = rgb(215, 210, 230), ZIndex = 23 }, card)
+		text(card, ball.name, 17, WHITE, { Position = UDim2.fromOffset(0, 130), Size = UDim2.new(1, 0, 0, 26), ZIndex = 23 })
+		make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, Text = ball.blurb, TextSize = 12, TextWrapped = true, TextColor3 = rgb(110, 100, 130), Position = UDim2.fromOffset(8, 155), Size = UDim2.new(1, -16, 0, 30), ZIndex = 23 }, card)
+		for j, stat in { { "Power", ball.damage / 8 }, { "Speed", 0.6 / ball.throwTime }, { "Aim", 10 / ball.zoom }, { "Balls", ball.mag / 10 } } do
+			local y = 189 + (j - 1) * 25
+			make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, Text = stat[1], TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = INK, Position = UDim2.fromOffset(12, y), Size = UDim2.fromOffset(56, 20), ZIndex = 23 }, card)
+			local back = make("Frame", { Position = UDim2.fromOffset(66, y + 4), Size = UDim2.fromOffset(78, 12), BackgroundColor3 = rgb(215, 210, 230), ZIndex = 23 }, card)
 			round(back, 6)
 			local fill = make("Frame", { Size = UDim2.fromScale(math.clamp(stat[2] :: number, 0.08, 1), 1), BackgroundColor3 = rgb(110, 215, 100), ZIndex = 24 }, back)
 			round(fill, 6)
 		end
-		local buy = button(card, "", rgb(100, 215, 90), { Position = UDim2.new(0, 14, 1, -58), Size = UDim2.new(1, -28, 0, 44), TextSize = 20, ZIndex = 23 }, function()
-			local owned = string.find("," .. (player:GetAttribute("Owned") :: string or "") .. ",", "," .. rifle.id .. ",", 1, true)
-			if not owned and (player:GetAttribute("Coins") :: number or 0) < rifle.price then
-				Hud.banner("Not enough coins... go bonk something!", rgb(255, 120, 110))
+		local buy = button(card, "", rgb(100, 215, 90), { Position = UDim2.new(0, 12, 1, -56), Size = UDim2.new(1, -24, 0, 44), TextSize = 20, ZIndex = 23 }, function()
+			local owned = string.find("," .. (player:GetAttribute("Owned") :: string or "") .. ",", "," .. ball.id .. ",", 1, true)
+			if not owned and (player:GetAttribute("Coins") :: number or 0) < ball.price then
+				Hud.banner("Not enough coins... go dunk on something!", rgb(255, 120, 110))
 				return
 			end
-			(ReplicatedStorage :: any).Remotes.Shop:FireServer(rifle.id)
+			(ReplicatedStorage :: any).Remotes.Shop:FireServer(ball.id)
 		end)
-		ui.cards[rifle.id] = { card = card, buy = buy, gun = gunPic }
+		ui.cards[ball.id] = { card = card, buy = buy, camera = viewCamera, rig = rig, parts = parts, pose = {}, cframes = {} }
 	end
 	ui.shop = shade
 end
 
 function Hud.build(actions: { [string]: (boolean?) -> () })
 	local pg = player:WaitForChild("PlayerGui")
-	overlay = make("ScreenGui", { Name = "SniperOverlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, pg)
-	gui = make("ScreenGui", { Name = "SniperHud", ResetOnSpawn = false, DisplayOrder = 2, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, pg)
+	overlay = make("ScreenGui", { Name = "DinoDunkOverlay", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 1, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, pg)
+	gui = make("ScreenGui", { Name = "DinoDunkHud", ResetOnSpawn = false, DisplayOrder = 2, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, pg)
 	local full = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
 	ui.full = full
 
@@ -233,14 +230,14 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 		ammo.AnchorPoint = Vector2.new(0.5, 1)
 		ammo.Position = UDim2.new(0.5, 0, 1, -10)
 	end
-	ui.rifleName = text(ammo, "", 24, WHITE, { Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Right })
-	ui.bullets = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 34), Size = UDim2.new(1, 0, 0, 38) }, ammo)
-	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, ui.bullets)
+	ui.ballName = text(ammo, "", 24, WHITE, { Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Right })
+	ui.ammoIcons = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 34), Size = UDim2.new(1, 0, 0, 38) }, ammo)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, ui.ammoIcons)
 
 	-- combo
 	local combo = make("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -30, 0.4, 0), Size = UDim2.fromOffset(210, 90), BackgroundTransparency = 1, Rotation = 5, Visible = false }, full)
 	ui.combo = combo
-	ui.comboText = text(combo, "", 44, GOLD, { Size = UDim2.new(1, 0, 0, 60) })
+	ui.comboText = text(combo, "", 40, GOLD, { Size = UDim2.new(1, 0, 0, 60) })
 	local cback = make("Frame", { Position = UDim2.new(0.1, 0, 0, 66), Size = UDim2.new(0.8, 0, 0, 12), BackgroundColor3 = INK }, combo)
 	round(cback, 6)
 	ui.comboFill = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = GOLD }, cback)
@@ -253,14 +250,14 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 	ui.boss = boss
 	ui.bossFill = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(255, 80, 70) }, boss)
 	round(ui.bossFill, 12)
-	text(boss, "MEGA CHICKEN", 22, WHITE, { ZIndex = 3 })
+	text(boss, "MEGA REX", 22, WHITE, { ZIndex = 3 })
 
 	ui.feed = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.fromOffset(500, 150) }, full)
 	make("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, ui.feed)
 	ui.banners = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.fromOffset(900, 200) }, gui)
 	make("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, ui.banners)
 
-	buildScope()
+	buildFocus()
 	buildCrosshair()
 	buildShop()
 
@@ -277,11 +274,11 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 				end
 			end)
 		end
-		touch("BONK", rgb(255, 85, 85), -190, -80, 96, "fire")
-		touch("SCOPE", rgb(90, 180, 255), -80, -200, 82, "scopeToggle")
-		touch("LOAD", rgb(255, 180, 60), -180, -190, 68, "reload")
+		touch("THROW", rgb(255, 85, 85), -190, -80, 96, "fire")
+		touch("AIM", rgb(90, 180, 255), -80, -200, 82, "focusToggle")
+		touch("GRAB", rgb(255, 180, 60), -180, -190, 68, "reload")
 	else
-		local hint = text(full, "Click: bonk    Right-click: scope    Shift: hold breath    R: reload    F: show off", 18, WHITE,
+		local hint = text(full, "Click: throw    Right-click: aim    Shift: steady    R: grab balls    F: finger spin", 18, WHITE,
 			{ AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -14), Size = UDim2.fromOffset(700, 24), TextXAlignment = Enum.TextXAlignment.Left })
 		task.delay(25, function()
 			tween(hint, 1, { TextTransparency = 1 })
@@ -302,7 +299,7 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 	fit()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 
-	for _, attr in { "Coins", "Owned", "Rifle" } do
+	for _, attr in { "Coins", "Owned", "Ball" } do
 		player:GetAttributeChangedSignal(attr):Connect(Hud.refreshShop)
 	end
 	for _, attr in { "QuestSpecies", "QuestGoal", "QuestProgress" } do
@@ -317,14 +314,14 @@ end
 function Hud.title()
 	local holder = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.36), Size = UDim2.fromOffset(900, 130) }, overlay)
 	make("UIScale", { Scale = ui.fit or 1 }, holder)
-	local word = "ANIMAL SNIPER"
+	local word = "DINO DUNK"
 	local colors = { rgb(255, 90, 90), rgb(255, 170, 60), rgb(255, 225, 80), rgb(110, 225, 110), rgb(90, 185, 255), rgb(200, 120, 255) }
 	for i = 1, #word do
-		local ch = text(holder, string.sub(word, i, i), 92, colors[i % 6 + 1], { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, i * 66 - 12, 0, -400), Size = UDim2.fromOffset(80, 110), Rotation = math.random(-40, 40) })
+		local ch = text(holder, string.sub(word, i, i), 92, colors[i % 6 + 1], { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 450 + (i - 5) * 72, 0, -400), Size = UDim2.fromOffset(80, 110), Rotation = math.random(-40, 40) })
 		task.delay(0.4 + i * 0.07, function()
-			tween(ch, 0.8, { Position = UDim2.new(0, i * 66 - 12, 0.5, 0), Rotation = math.random(-6, 6) }, Enum.EasingStyle.Bounce)
+			tween(ch, 0.8, { Position = UDim2.new(0, 450 + (i - 5) * 72, 0.5, 0), Rotation = math.random(-6, 6) }, Enum.EasingStyle.Bounce)
 			task.wait(3)
-			tween(ch, 0.45, { Position = UDim2.new(0, i * 66 - 12, 0, -500), Rotation = math.random(-60, 60) }, Back, In)
+			tween(ch, 0.45, { Position = UDim2.new(0, 450 + (i - 5) * 72, 0, -500), Rotation = math.random(-60, 60) }, Back, In)
 		end)
 	end
 	task.delay(6, function()
@@ -335,15 +332,15 @@ end
 function Hud.refreshShop()
 	local coins = player:GetAttribute("Coins") :: number or 0
 	local owned = "," .. (player:GetAttribute("Owned") :: string or "") .. ","
-	for _, rifle in Config.Rifles do
-		local c = ui.cards[rifle.id]
-		if player:GetAttribute("Rifle") == rifle.id then
+	for _, ball in Config.Balls do
+		local c = ui.cards[ball.id]
+		if player:GetAttribute("Ball") == ball.id then
 			c.buy.Text, c.buy.BackgroundColor3 = "EQUIPPED", rgb(150, 145, 170)
-		elseif string.find(owned, "," .. rifle.id .. ",", 1, true) then
+		elseif string.find(owned, "," .. ball.id .. ",", 1, true) then
 			c.buy.Text, c.buy.BackgroundColor3 = "EQUIP", rgb(90, 180, 255)
 		else
-			c.buy.Text = Util.commas(rifle.price)
-			c.buy.BackgroundColor3 = if coins >= rifle.price then rgb(100, 215, 90) else rgb(235, 110, 110)
+			c.buy.Text = Util.commas(ball.price)
+			c.buy.BackgroundColor3 = if coins >= ball.price then rgb(100, 215, 90) else rgb(235, 110, 110)
 		end
 	end
 end
@@ -354,7 +351,7 @@ function Hud.refreshQuest()
 		return
 	end
 	local goal, progress = player:GetAttribute("QuestGoal") :: number or 1, player:GetAttribute("QuestProgress") :: number or 0
-	ui.questText.Text = string.format("Bonk %s  %d/%d", Animals.Species[species].name, progress, goal)
+	ui.questText.Text = string.format("Dunk on %s  %d/%d", Dinos.Species[species].name, progress, goal)
 	tween(ui.questFill, 0.4, { Size = UDim2.fromScale(progress / goal, 1) }, Back)
 	punch(ui.quest, 1.12)
 end
@@ -368,11 +365,11 @@ function Hud.toggleShop(open: boolean?)
 	if value then
 		ui.shop.Visible = true
 		tween(ui.shop, 0.25, { BackgroundTransparency = 0.45 })
-		tween(ui.shopScale, 0.4, { Scale = math.min(ui.fit or 1, 1.1) }, Back)
+		tween(ui.shopScale, 0.4, { Scale = math.min(ui.fit or 1, 1.1, workspace.CurrentCamera.ViewportSize.X / 1250) }, Back)
 		-- cards hop in one after another
-		for i, rifle in Config.Rifles do
-			local card = ui.cards[rifle.id].card
-			local home = UDim2.fromOffset(22 + (i - 1) * 195, 84)
+		for i, ball in Config.Balls do
+			local card = ui.cards[ball.id].card
+			local home = UDim2.fromOffset(21 + (i - 1) * CARD_STEP, CARD_TOP)
 			card.Position = home + UDim2.fromOffset(0, 420)
 			task.delay(0.05 + i * 0.06, function()
 				tween(card, 0.45, { Position = home }, Back)
@@ -393,25 +390,28 @@ function Hud.toggleShop(open: boolean?)
 	end
 end
 
-function Hud.setAmmo(ammo: number, rifle: Config.Rifle, reloading: boolean)
-	ui.rifleName.Text = if reloading then "RELOADING..." else rifle.name
-	local bullets = ui.bullets
+function Hud.setAmmo(ammo: number, ball: Config.Ball, reloading: boolean)
+	ui.ballName.Text = if reloading then "GRABBING BALLS..." else ball.name
+	local icons = ui.ammoIcons
 	local have = {}
-	for _, child in bullets:GetChildren() do
+	for _, child in icons:GetChildren() do
 		if child:IsA("Frame") then
-			if child.LayoutOrder > rifle.mag then
+			if child.LayoutOrder > ball.mag then
 				child:Destroy()
 			else
 				have[child.LayoutOrder] = child
 			end
 		end
 	end
-	for i = 1, rifle.mag do
+	for i = 1, ball.mag do
 		local b = have[i]
 		if not b then
-			b = make("Frame", { LayoutOrder = i, Size = UDim2.fromOffset(15, 34) }, bullets)
-			round(b, 6)
+			b = make("Frame", { LayoutOrder = i, Size = UDim2.fromOffset(24, 24) }, icons)
+			round(b, 12)
 			outline(b, 3)
+			for _, size in { UDim2.new(1, 0, 0, 2), UDim2.new(0, 2, 1, 0) } do -- ball lines
+				make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = size, BackgroundColor3 = INK, BorderSizePixel = 0 }, b)
+			end
 		end
 		local full = i <= ammo
 		if b:GetAttribute("Full") ~= full then
@@ -419,7 +419,7 @@ function Hud.setAmmo(ammo: number, rifle: Config.Rifle, reloading: boolean)
 			tween(b, 0.18, { BackgroundTransparency = if full then 0 else 0.75 })
 			punch(b, if full then 0.4 else 1.5)
 		end
-		b.BackgroundColor3 = rifle.tracer
+		b.BackgroundColor3 = ball.tracer
 	end
 end
 
@@ -467,7 +467,7 @@ function Hud.combo(n: number)
 	comboLen = Config.ComboWindow
 	comboEnd = os.clock() + comboLen
 	ui.combo.Visible = true
-	ui.comboText.Text = "COMBO x" .. n
+	ui.comboText.Text = "ON FIRE x" .. n
 	ui.comboText.TextColor3 = GOLD:Lerp(rgb(255, 70, 70), math.min((n - 2) / 8, 1))
 	punch(ui.combo, 1.5)
 end
@@ -498,7 +498,7 @@ function Hud.cinema(on: boolean)
 	ui.cinema = on
 end
 
-function Hud.step(dt: number, scope: number, kick: number)
+function Hud.step(dt: number, focus: number)
 	local coins = player:GetAttribute("Coins") :: number or 0
 	if math.floor(shownCoins + 0.5) ~= coins then
 		local gap = coins - shownCoins
@@ -516,10 +516,23 @@ function Hud.step(dt: number, scope: number, kick: number)
 			ui.combo.Visible = false
 		end
 	end
-	local scoped = scope > 0.85 and not ui.cinema
-	ui.scope.Visible = scoped
-	ui.scopeScale.Scale = 1 + (1 - scope) * 1.5 + math.abs(kick) * 0.35
-	ui.crosshair.Visible = not scoped and not ui.cinema and not Hud.shopOpen
+	if Hud.shopOpen then
+		local t = os.clock()
+		for i, ball in Config.Balls do
+			local c = ui.cards[ball.id]
+			BallModel.pose(c.pose, t + i, t * 1.2)
+			Rig.solve(c.rig, CFrame.identity, c.pose, Vector3.one, c.cframes)
+			for k, part in c.parts do
+				part.CFrame = c.cframes[k]
+			end
+			local a = 0.6 + math.sin(t * 0.7 + i) * 0.3
+			c.camera.CFrame = CFrame.lookAt(Vector3.new(math.sin(a) * 9.6, 2.6, math.cos(a) * 9.6), Vector3.new(0, 0.1, 0))
+		end
+	end
+	local focused = focus > 0.5 and not ui.cinema
+	ui.focus.Visible = focused
+	ui.focusScale.Scale = 1 + (1 - focus) * 1.8
+	ui.crosshair.Visible = not focused and not ui.cinema and not Hud.shopOpen
 end
 
 return Hud

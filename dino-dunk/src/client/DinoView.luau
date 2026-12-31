@@ -1,9 +1,9 @@
 --!strict
--- Draws one animal: builds its blocks, mixes animation clips and plays reactions.
+-- Draws one dino: builds its blocks, mixes animation clips and plays reactions.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Shared = ReplicatedStorage.Shared
-local Animals = require(Shared.Animals)
+local Dinos = require(Shared.Dinos)
 local Animator = require(Shared.Animator)
 local Config = require(Shared.Config)
 local Motion = require(Shared.Motion)
@@ -12,32 +12,32 @@ local Util = require(Shared.Util)
 local Effects = require(script.Parent.Effects)
 local Sound = require(script.Parent.Sound)
 
-local AnimalView = {}
-AnimalView.__index = AnimalView
+local DinoView = {}
+DinoView.__index = DinoView
 
 type Layer = { clip: string, weight: number, start: number }
 
 local folder = Instance.new("Folder")
-folder.Name = "AnimalVisuals"
+folder.Name = "DinoVisuals"
 folder.Parent = workspace
-AnimalView.folder = folder
+DinoView.folder = folder
 
 -- part -> { view, isHead }
-AnimalView.partInfo = {} :: { [BasePart]: { view: any, head: boolean } }
+DinoView.partInfo = {} :: { [BasePart]: { view: any, head: boolean } }
 
 local GOLD = Color3.fromRGB(255, 200, 40)
 local WHITE = Color3.new(1, 1, 1)
-local HEAD_BONES = { Head = true, EarL = true, EarR = true, Jaw = true, Trunk = true, Trunk2 = true }
+local HEAD_BONES = { Head = true, Jaw = true }
 local RAINBOW = {
 	Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 170, 60), Color3.fromRGB(255, 235, 90),
 	Color3.fromRGB(100, 225, 120), Color3.fromRGB(90, 180, 255), Color3.fromRGB(190, 110, 255),
 }
 
-function AnimalView.new(inst: Instance)
+function DinoView.new(inst: Instance)
 	local species = inst:GetAttribute("Species") :: string
-	local def = Animals.Species[species]
-	local rig = Animals.rig(species)
-	local self = setmetatable({}, AnimalView)
+	local def = Dinos.Species[species]
+	local rig = Dinos.rig(species)
+	local self = setmetatable({}, DinoView)
 	self.inst = inst
 	self.id = inst.Name
 	self.def = def
@@ -66,6 +66,8 @@ function AnimalView.new(inst: Instance)
 	self.leaveAt = nil :: number?
 	self.finished = false
 	self.flash = 0
+	self.ballW = { 1, 0, 0 } -- dribbling, resting, spinning
+	self.ballT = math.random() * 5
 	self.bar = nil :: any
 
 	for i, block in rig.blocks do
@@ -74,9 +76,11 @@ function AnimalView.new(inst: Instance)
 			p.Color = GOLD:Lerp(block.color, 0.22)
 			p.Material = Enum.Material.Foil
 		end
-		if block.tag == nil then
+		if block.tag == "ball" then
+			p.CastShadow = block.shape == Enum.PartType.Ball
+		elseif block.tag == nil then
 			p.CanQuery = true
-			AnimalView.partInfo[p] = { view = self, head = HEAD_BONES[rig.bones[block.bone].name] == true }
+			DinoView.partInfo[p] = { view = self, head = HEAD_BONES[rig.bones[block.bone].name] == true }
 		else
 			p.CastShadow = false
 		end
@@ -86,11 +90,11 @@ function AnimalView.new(inst: Instance)
 	return self
 end
 
-function AnimalView.center(self: any): Vector3
+function DinoView.center(self: any): Vector3
 	return self.pos + Vector3.new(0, self.rig.height * 0.55, 0)
 end
 
-function AnimalView.setLayer(self: any, clip: string, clock: number, restart: boolean)
+function DinoView.setLayer(self: any, clip: string, clock: number, restart: boolean)
 	for _, layer in self.layers do
 		if layer.clip == clip then
 			if restart then
@@ -109,7 +113,7 @@ local function say(self: any, text: string, color: Color3, size: number, life: n
 	Effects.text(self.pos + Vector3.new(0, self.rig.height + 1.5, 0), text, color, size, life)
 end
 
-function AnimalView.onState(self: any, state: string, clock: number)
+function DinoView.onState(self: any, state: string, clock: number)
 	self.state = state
 	if state == "Dead" then
 		return
@@ -124,7 +128,7 @@ function AnimalView.onState(self: any, state: string, clock: number)
 	elseif state == "Roar" then
 		task.delay(0.7, function()
 			if not self.finished and self.state == "Roar" then
-				say(self, "BAWWWK!!", Color3.fromRGB(255, 220, 80), 52, 1.4)
+				say(self, "RAAAWR!!", Color3.fromRGB(255, 220, 80), 52, 1.4)
 				Effects.shake(0.9)
 				Sound.play("stomp", 0.8)
 			end
@@ -141,7 +145,7 @@ local function shadeParts(self: any, white: number)
 	end
 end
 
-function AnimalView.updateBar(self: any)
+function DinoView.updateBar(self: any)
 	local maxHP = self.inst:GetAttribute("MaxHP") :: number
 	if maxHP <= 1 or self.def.rarity == "Boss" then
 		return
@@ -183,7 +187,7 @@ local function setDeadEyes(self: any)
 	end
 end
 
--- Ambient little extras while an animal goes about its day.
+-- Ambient little extras while an dino goes about its day.
 local function emit(self: any, clock: number, speed: number)
 	if clock < self.emitAt then
 		return
@@ -199,18 +203,11 @@ local function emit(self: any, clock: number, speed: number)
 		self.emitAt = clock + 0.55
 	elseif state == "Run" and not self.def.fly then
 		Effects.puff(self.pos, 1, 0.45 * s)
-		if self.def.look.kind == "bird" then
-			Effects.piece(self:center(), Vector3.new(math.random(-6, 6), 10, math.random(-6, 6)), Vector3.new(0.5, 0.1, 0.25), self.def.look.wing, 1.4, { gravity = 14 })
-		end
 		self.emitAt = clock + 0.14
-	elseif state == "Graze" and self.def.look.kind == "quad" then
-		Effects.piece(self.pos + CFrame.Angles(0, self.yaw, 0).LookVector * (self.def.look.body.Z * s * 0.8) + Vector3.new(0, 0.4, 0),
-			Vector3.new(math.random(-4, 4), 8, math.random(-4, 4)), Vector3.new(0.3, 0.3, 0.1), Color3.fromRGB(85, 175, 70), 0.6)
-		self.emitAt = clock + 0.4
 	end
-	if self.def.name == "Unicorn" and speed > 1 then
+	if self.def.look.rainbow and speed > 1 then
 		for i, c in RAINBOW do
-			Effects.piece(self.pos + Vector3.new(0, (3.6 - i * 0.4) * s, 0), Vector3.zero, Vector3.one * 0.6 * s, c, 0.9, { gravity = 0, neon = true, spin = Vector3.zero })
+			Effects.piece(self.pos + Vector3.new(0, (4.2 - i * 0.45) * s, 0), Vector3.zero, Vector3.one * 0.6 * s, c, 0.9, { gravity = 0, neon = true, spin = Vector3.zero })
 		end
 		self.emitAt = clock + 0.12
 	elseif self.golden or self.def.rarity == "Mythic" then
@@ -220,7 +217,7 @@ local function emit(self: any, clock: number, speed: number)
 	end
 end
 
-function AnimalView.finish(self: any)
+function DinoView.finish(self: any)
 	-- the big finish: POP!
 	local s = self.def.scale
 	local boss = self.def.rarity == "Boss"
@@ -240,7 +237,7 @@ function AnimalView.finish(self: any)
 	self:destroy()
 end
 
-function AnimalView.startDeath(self: any, clock: number)
+function DinoView.startDeath(self: any, clock: number)
 	self.deadAt = clock
 	self.mine = self.inst:GetAttribute("Killer") == Players.LocalPlayer.UserId
 	local kinds = if self.def.rarity == "Boss" then { "Balloon" }
@@ -253,9 +250,17 @@ function AnimalView.startDeath(self: any, clock: number)
 	self.deathKind = kinds[hash % #kinds + 1]
 	self.deathPos = self.pos
 	setDeadEyes(self)
+	-- they fumble their own ball
+	for i, block in self.rig.blocks do
+		if block.tag == "ball" then
+			self.parts[i].Transparency = 1
+		end
+	end
+	local r = (self.rig.dribble :: Rig.Dribble).radius
+	Effects.piece(self:center(), Vector3.new(math.random(-14, 14), 30, math.random(-14, 14)), Vector3.one * r * 2, Color3.fromRGB(240, 125, 45), 1.6, { ball = true })
 	shadeParts(self, 0)
 	Sound.play("bonk", 1.2 / math.sqrt(self.def.scale), if self.mine then 1 else 0.4)
-	Effects.text(self:center(), ({ "BONK!", "BOP!", "POW!", "BOINK!", "WHAM!" })[math.random(1, 5)], Color3.fromRGB(255, 225, 80), if self.mine then 54 else 30, 0.9)
+	Effects.text(self:center(), ({ "DUNKED!", "BOING!", "SLAM!", "SWISH!", "BONK!" })[math.random(1, 5)], Color3.fromRGB(255, 225, 80), if self.mine then 54 else 30, 0.9)
 	Effects.ring(self.pos + Vector3.new(0, 1, 0), 12, 26, 0.6, WHITE)
 	if self.bar then
 		self.bar.board:Destroy()
@@ -263,7 +268,7 @@ function AnimalView.startDeath(self: any, clock: number)
 	end
 end
 
-function AnimalView.update(self: any, dt: number, now: number, clock: number, outParts: { BasePart }, outCF: { CFrame })
+function DinoView.update(self: any, dt: number, now: number, clock: number, outParts: { BasePart }, outCF: { CFrame })
 	if self.finished then
 		return
 	end
@@ -349,6 +354,13 @@ function AnimalView.update(self: any, dt: number, now: number, clock: number, ou
 			end
 		end
 		Animator.mix(self.pose, states, self.phase, scale)
+		local d = rig.dribble :: Rig.Dribble
+		local mode = if state == "Sleep" then 2 elseif state == "Dance" and not def.fly then 3 else 1
+		for i = 1, 3 do
+			self.ballW[i] += ((if i == mode then 1 else 0) - self.ballW[i]) * Util.damp(7, dt)
+		end
+		self.ballT += dt
+		Animator.dribble(self.pose, d, self.ballT, self.ballW, state == "Move" or state == "Run", scale)
 
 		-- pop in with a jelly wobble
 		local age = now - (inst:GetAttribute("SpawnAt") :: number)
@@ -389,6 +401,21 @@ function AnimalView.update(self: any, dt: number, now: number, clock: number, ou
 		self.newEye = open
 	end
 
+	-- Save work: skip dinos behind the camera, and move far ones less often unless zoomed in.
+	local camera = workspace.CurrentCamera
+	local toDino = root.Position - camera.CFrame.Position
+	local dist = toDino.Magnitude
+	self.tick = (self.tick or 0) + 1
+	if dist > 60 and not self.deadAt then
+		local halfView = math.rad(camera.FieldOfView) * 1.1 + rig.height / dist
+		if toDino.Unit:Dot(camera.CFrame.LookVector) < math.cos(math.min(halfView, math.pi)) then
+			return
+		end
+		if camera.FieldOfView > 45 and dist > 170 and def.rarity ~= "Boss" and self.tick % (if dist > 280 then 3 else 2) ~= 0 then
+			return
+		end
+	end
+
 	Rig.solve(rig, root, self.pose, squash, self.cframes, self.bones)
 	local eye = self.newEye or 1
 	if (squash - self.lastSquash).Magnitude > 0.004 or eye ~= self.eyeOpen then
@@ -408,13 +435,13 @@ function AnimalView.update(self: any, dt: number, now: number, clock: number, ou
 	end
 end
 
-function AnimalView.destroy(self: any)
+function DinoView.destroy(self: any)
 	if self.finished then
 		return
 	end
 	self.finished = true
 	for _, p in self.parts do
-		AnimalView.partInfo[p] = nil
+		DinoView.partInfo[p] = nil
 		p:Destroy()
 	end
 	if self.bar then
@@ -422,9 +449,9 @@ function AnimalView.destroy(self: any)
 	end
 end
 
-function AnimalView.label(self: any): (string, Color3)
+function DinoView.label(self: any): (string, Color3)
 	local color = if self.golden then GOLD else Config.RarityColors[self.def.rarity]
 	return (if self.golden then "GOLDEN " else "") .. self.def.name, color
 end
 
-return AnimalView
+return DinoView

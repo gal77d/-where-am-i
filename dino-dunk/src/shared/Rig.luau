@@ -1,7 +1,7 @@
 --!strict
 -- A tiny block-rig system. A rig is a tree of bones plus blocks glued to bones.
 -- Animations only produce numbers per bone; Rig.solve turns them into CFrames.
--- Both the animals and the first-person gun use it.
+-- The dinos, the basketballs and the first-person hands all use it.
 local Rig = {}
 
 export type Bone = { name: string, parent: number, offset: Vector3 }
@@ -9,9 +9,12 @@ export type Block = {
 	name: string, bone: number, size: Vector3, offset: CFrame, color: Color3,
 	material: Enum.Material, shape: Enum.PartType, tag: string?, transparency: number,
 }
+-- top = how high the ball bounces, spinY = where it sits when spun on a claw
+export type Dribble = { top: number, radius: number, kind: string, x: number, spinY: number }
 export type Rig = {
 	bones: { Bone }, index: { [string]: number }, pivots: { [string]: Vector3 },
 	blocks: { Block }, height: number, headPos: Vector3, headRadius: number,
+	dribble: Dribble?,
 }
 -- rx, ry, rz (radians), px, py, pz (studs)
 export type Channel = { number }
@@ -20,7 +23,7 @@ export type Pose = { [string]: Channel }
 function Rig.new(): Rig
 	return {
 		bones = {}, index = {}, pivots = {}, blocks = {},
-		height = 1, headPos = Vector3.zero, headRadius = 1,
+		height = 1, headPos = Vector3.zero, headRadius = 1, dribble = nil,
 	}
 end
 
@@ -66,6 +69,10 @@ function Rig.scaled(rig: Rig, s: number): Rig
 		c.size = b.size * s
 		c.offset = CFrame.new(b.offset.Position * (s - 1)) * b.offset
 		out.blocks[i] = c
+	end
+	local d = rig.dribble
+	if d then
+		out.dribble = { top = d.top * s, radius = d.radius * s, kind = d.kind, x = d.x * s, spinY = d.spinY * s }
 	end
 	out.height = rig.height * s
 	out.headPos = rig.headPos * s

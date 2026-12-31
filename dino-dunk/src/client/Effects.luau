@@ -1,7 +1,11 @@
 --!strict
--- Confetti, coins, dust, tracers, pop-up text and camera shake. Everything is made of blocks.
+-- Confetti, coins, dust, thrown balls, pop-up text and camera shake. Everything is made of blocks.
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
+local Shared = game:GetService("ReplicatedStorage").Shared
+local BallModel = require(Shared.BallModel)
+local Config = require(Shared.Config)
+local Rig = require(Shared.Rig)
 
 local Effects = {}
 
@@ -9,7 +13,11 @@ type Piece = {
 	part: Part, pos: Vector3, vel: Vector3, spin: Vector3, rot: CFrame, size: Vector3,
 	age: number, life: number, gravity: number, homing: boolean, floor: boolean, onDone: (() -> ())?,
 }
-type Tracer = { part: Part, from: Vector3, to: Vector3, age: number, time: number, color: Color3, puffAt: number, done: (() -> ())? }
+export type Throw = {
+	parts: { BasePart }, cframes: { CFrame }, rig: Rig.Rig, ball: Config.Ball, pose: Rig.Pose,
+	from: Vector3, target: () -> Vector3, arc: number, time: number, age: number, u: number,
+	pos: Vector3, vel: Vector3, landed: boolean, trailAt: number, done: (() -> ())?,
+}
 
 local folder = Instance.new("Folder")
 folder.Name = "Effects"
@@ -17,13 +25,13 @@ folder.Parent = workspace
 
 local pool: { Part } = {}
 local pieces: { Piece } = {}
-local tracers: { Tracer } = {}
+local throws: { Throw } = {}
 local rng = Random.new()
 local shake = 0
 local MAX_PIECES = 320
 local FAR = CFrame.new(0, -400, 0)
 
-local function take(color: Color3, size: Vector3, neon: boolean?): Part
+local function take(color: Color3, size: Vector3, neon: boolean?, round: boolean?): Part
 	local p = table.remove(pool) :: Part
 	if not p then
 		p = Instance.new("Part") :: Part
@@ -36,6 +44,7 @@ local function take(color: Color3, size: Vector3, neon: boolean?): Part
 		p.BottomSurface = Enum.SurfaceType.Smooth
 		p.Parent = folder
 	end
+	p.Shape = if round then Enum.PartType.Ball else Enum.PartType.Block
 	p.Color = color
 	p.Size = size
 	p.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
@@ -53,7 +62,7 @@ function Effects.piece(pos: Vector3, vel: Vector3, size: Vector3, color: Color3,
 	end
 	local o = opts or {}
 	local piece: Piece = {
-		part = take(color, size, o.neon), pos = pos, vel = vel, size = size,
+		part = take(color, size, o.neon, o.ball), pos = pos, vel = vel, size = size,
 		spin = o.spin or Vector3.new(rng:NextNumber(-9, 9), rng:NextNumber(-9, 9), rng:NextNumber(-9, 9)),
 		rot = CFrame.Angles(rng:NextNumber(0, 6), rng:NextNumber(0, 6), 0),
 		age = 0, life = life, gravity = o.gravity or 60, homing = o.homing or false,
@@ -104,11 +113,89 @@ function Effects.coins(pos: Vector3, count: number, onCoin: () -> ())
 	end
 end
 
-function Effects.tracer(from: Vector3, to: Vector3, color: Color3, speed: number, done: (() -> ())?)
-	local dist = (to - from).Magnitude
-	local part = take(color, Vector3.new(0.18, 0.18, math.clamp(dist * 0.12, 2, 14)), true)
-	part.CFrame = CFrame.lookAt(from, to + Vector3.new(0, 0.001, 0))
-	table.insert(tracers, { part = part, from = from, to = to, age = 0, time = math.max(dist / speed, 0.03), color = color, puffAt = 0, done = done })
+local ballRigs: { [string]: Rig.Rig } = {}
+
+-- Throws a real ball in an arc. `target` is asked every frame so the ball curves onto moving dinos.
+function Effects.throw(ball: Config.Ball, from: Vector3, target: () -> Vector3, time: number, done: (() -> ())?): Throw
+	if not ballRigs[ball.id] then
+		ballRigs[ball.id] = Rig.scaled(BallModel.build(ball), 0.95)
+	end
+	local rig = ballRigs[ball.id]
+	local parts: { BasePart } = {}
+	for i, block in rig.blocks do
+		local p = Rig.makePart(block)
+		p.CastShadow = i <= 3
+		p.CFrame = CFrame.new(from)
+		p.Parent = folder
+		parts[i] = p
+	end
+	local throw: Throw = {
+		parts = parts, cframes = {}, rig = rig, ball = ball, pose = {}, from = from, target = target,
+		arc = math.clamp((target() - from).Magnitude * 0.07, 1, 22), time = time, age = 0, u = 0,
+		pos = from, vel = Vector3.zero, landed = false, trailAt = 0, done = done,
+	}
+	table.insert(throws, throw)
+	return throw
+end
+
+local function stepThrow(th: Throw, dt: number): boolean
+	th.age += dt
+	local squash = Vector3.one
+	if not th.landed then
+		th.u = math.min(th.age / th.time, 1)
+		local u = th.u
+		local last = th.pos
+		th.pos = th.from:Lerp(th.target(), u) + Vector3.new(0, 4 * u * (1 - u) * th.arc, 0)
+		if dt > 0 then
+			th.vel = (th.pos - last) / dt
+		end
+		if th.age >= th.trailAt then
+			th.trailAt = th.age + 0.025
+			local trail = th.ball.trail
+			local size = 0.3 + th.ball.sparks * 0.007
+			for k = 1, 1 + th.ball.sparks // 18 do
+				Effects.piece(th.pos + rng:NextUnitVector() * 0.6, Vector3.zero, Vector3.one * size, trail[(math.floor(th.age * 40) + k) % #trail + 1], 0.55,
+					{ gravity = -3, neon = true, floor = false })
+			end
+		end
+		if u >= 1 then
+			th.landed = true
+			th.age = 0
+			-- bounce off whatever we hit
+			local flat = Vector3.new(th.vel.X, 0, th.vel.Z)
+			local back = if flat.Magnitude > 1 then flat.Unit * -9 else Vector3.zero
+			th.vel = back + Vector3.new(rng:NextNumber(-6, 6), 24, rng:NextNumber(-6, 6))
+			if th.done then
+				th.done()
+			end
+		end
+	else
+		if th.age > 1.3 then
+			Effects.puff(th.pos, 4, 0.5, th.ball.tracer)
+			for _, p in th.parts do
+				p:Destroy()
+			end
+			return false
+		end
+		th.vel -= Vector3.new(0, 70 * dt, 0)
+		th.pos += th.vel * dt
+		if th.pos.Y < 0.95 and th.vel.Y < 0 then
+			th.pos = Vector3.new(th.pos.X, 0.95, th.pos.Z)
+			th.vel = Vector3.new(th.vel.X * 0.8, -th.vel.Y * 0.68, th.vel.Z * 0.8)
+		end
+		squash = Vector3.one * math.clamp((1.3 - th.age) / 0.25, 0.05, 1)
+	end
+	local t = os.clock()
+	BallModel.pose(th.pose, t * 2.5, t * 15)
+	local facing = if Vector3.new(th.vel.X, 0, th.vel.Z).Magnitude > 0.5 then math.atan2(-th.vel.X, -th.vel.Z) else 0
+	Rig.solve(th.rig, CFrame.new(th.pos) * CFrame.Angles(0, facing, 0), th.pose, squash, th.cframes)
+	if squash.X < 1 then
+		for i, block in th.rig.blocks do
+			th.parts[i].Size = block.size * squash.X
+		end
+	end
+	workspace:BulkMoveTo(th.parts, th.cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	return true
 end
 
 function Effects.text(pos: Vector3, text: string, color: Color3, size: number, life: number?, rise: number?): ()
@@ -193,22 +280,9 @@ function Effects.step(dt: number, eye: Vector3): CFrame
 			p.part.Size = p.size * math.max((1 - u) / 0.4, 0.05)
 		end
 	end
-	for i = #tracers, 1, -1 do
-		local tr = tracers[i]
-		tr.age += dt
-		local u = math.min(tr.age / tr.time, 1)
-		local pos = tr.from:Lerp(tr.to, u)
-		tr.part.CFrame = CFrame.lookAt(pos, tr.to + (tr.to - tr.from).Unit)
-		if u >= tr.puffAt then
-			tr.puffAt = u + 0.12
-			Effects.piece(pos, Vector3.new(0, 1, 0), Vector3.one * 0.35, tr.color, 0.45, { gravity = 0, neon = true })
-		end
-		if u >= 1 then
-			give(tr.part)
-			table.remove(tracers, i)
-			if tr.done then
-				tr.done()
-			end
+	for i = #throws, 1, -1 do
+		if not stepThrow(throws[i], dt) then
+			table.remove(throws, i)
 		end
 	end
 	shake = math.max(0, shake - dt * 2.2)

@@ -1,5 +1,5 @@
 --!strict
--- Ties the client together: input, shooting, camera, bullet cam and the per-frame update.
+-- Ties the client together: input, throwing, camera, ball cam and the per-frame update.
 if not game:IsLoaded() then
 	game.Loaded:Wait()
 end
@@ -12,7 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes") :: any
 local Config = require(Shared.Config)
 local Util = require(Shared.Util)
-local AnimalView = require(script.Parent.AnimalView)
+local DinoView = require(script.Parent.DinoView)
 local Ambient = require(script.Parent.Ambient)
 local Effects = require(script.Parent.Effects)
 local Hud = require(script.Parent.Hud)
@@ -22,23 +22,21 @@ local Viewmodel = require(script.Parent.Viewmodel)
 local player = Players.LocalPlayer
 local views: { [string]: any } = {}
 
-local rifle: Config.Rifle = Config.Rifles[1]
+local ball: Config.Ball = Config.Balls[1]
 local ammo = 0
-local readyAt = 0 -- when we may shoot again
+local readyAt = 0 -- when we may throw again
 local reloadUntil: number? = nil
-local wantScope, holdBreath = false, false
-local scope = 0
+local wantFocus, holdBreath = false, false
+local focus = 0
 local swayPrev = Vector2.zero
-local recoil, recoilPrev = 0, 0
 local lastScan = 0
 local wasFalling = false
 
-type BulletCam = {
-	part: Part, view: any, from: Vector3, start: number, travel: number, hitAt: number?,
-	saved: CFrame, side: number, lastCenter: Vector3, puff: number, camPos: Vector3,
+type BallCam = {
+	throw: Effects.Throw, view: any, hitAt: number?, saved: CFrame, side: number, lastCenter: Vector3, camPos: Vector3, dir: Vector3,
 }
-local bulletCam: BulletCam? = nil
-local nextBulletCam = 0
+local ballCam: BallCam? = nil
+local nextBallCam = 0
 
 local BASE_FOV = 70
 
@@ -52,10 +50,10 @@ local function alive(): boolean
 	return h ~= nil and h.Health > 0
 end
 
--- ------------------------------------------------------------------ rifle
+-- ------------------------------------------------------------------ ball
 local function equip()
-	rifle = Config.RifleById[player:GetAttribute("Rifle") :: string or "Popper"] or Config.Rifles[1]
-	ammo = rifle.mag
+	ball = Config.BallById[player:GetAttribute("Ball") :: string or "Street"] or Config.Balls[1]
+	ammo = ball.mag
 	reloadUntil = nil
 	readyAt = os.clock() + 0.5
 	local skin = Color3.fromRGB(255, 204, 153)
@@ -64,30 +62,30 @@ local function equip()
 	if colors then
 		skin = colors.RightArmColor3
 	end
-	Viewmodel.equip(rifle, skin)
-	Hud.setAmmo(ammo, rifle, false)
+	Viewmodel.equip(ball, skin)
+	Hud.setAmmo(ammo, ball, false)
 end
 
 local function reload()
-	if reloadUntil or ammo >= rifle.mag or bulletCam or not alive() then
+	if reloadUntil or ammo >= ball.mag or ballCam or not alive() then
 		return
 	end
-	reloadUntil = os.clock() + rifle.reloadTime
+	reloadUntil = os.clock() + ball.reloadTime
 	Remotes.Reload:FireServer()
-	Viewmodel.reload()
-	Hud.setAmmo(ammo, rifle, true)
+	Viewmodel.grab()
+	Hud.setAmmo(ammo, ball, true)
 end
 
 local function cast(origin: Vector3, dir: Vector3): (any?, Vector3)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { AnimalView.folder, (workspace :: any).Map }
+	params.FilterDescendantsInstances = { DinoView.folder, (workspace :: any).Map }
 	local hit = workspace:Raycast(origin, dir * 1200, params)
-	local info = hit and AnimalView.partInfo[hit.Instance :: BasePart]
+	local info = hit and DinoView.partInfo[hit.Instance :: BasePart]
 	if not info then
 		-- be kind: a near miss still counts
 		local fat = workspace:Spherecast(origin, 0.8, dir * 1000, params)
-		local fatInfo = fat and AnimalView.partInfo[fat.Instance :: BasePart]
+		local fatInfo = fat and DinoView.partInfo[fat.Instance :: BasePart]
 		if fat and fatInfo then
 			return fatInfo, fat.Position
 		end
@@ -95,13 +93,12 @@ local function cast(origin: Vector3, dir: Vector3): (any?, Vector3)
 	return info, if hit then hit.Position else origin + dir * 700
 end
 
-local function endBulletCam()
-	local cam = bulletCam
+local function endBallCam()
+	local cam = ballCam
 	if not cam then
 		return
 	end
-	bulletCam = nil
-	cam.part:Destroy()
+	ballCam = nil
 	cam.view.holdDeath = 0
 	local camera = workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Custom
@@ -109,10 +106,10 @@ local function endBulletCam()
 	Hud.cinema(false)
 end
 
-local function fire()
-	if bulletCam then
-		if bulletCam.hitAt then
-			endBulletCam() -- click to skip
+local function throwBall()
+	if ballCam then
+		if ballCam.hitAt then
+			endBallCam() -- click to skip
 		end
 		return
 	end
@@ -121,14 +118,14 @@ local function fire()
 		return
 	end
 	if ammo <= 0 then
-		Sound.play("empty")
 		reload()
 		return
 	end
 	ammo -= 1
-	readyAt = now + rifle.fireTime
-	Hud.setAmmo(ammo, rifle, false)
+	readyAt = now + ball.throwTime
+	Hud.setAmmo(ammo, ball, false)
 
+	-- Whatever is under the crosshair now is what the ball will home in on.
 	local camera = workspace.CurrentCamera
 	local origin, dir = camera.CFrame.Position, camera.CFrame.LookVector
 	local info, point = cast(origin, dir)
@@ -137,66 +134,57 @@ local function fire()
 		view = nil
 	end
 	Remotes.Shoot:FireServer(origin, dir, view and view.id or nil, view and info.head or false)
+	Sound.play("throw", 1.15 - ball.damage * 0.04)
+	Viewmodel.throw()
+	Effects.shake(0.12)
 
-	local muzzle = Viewmodel.muzzle()
-	local from = if scope > 0.8 then origin + dir * 4 - camera.CFrame.UpVector * 0.6 else muzzle
-	Sound.play("shoot", 1.1 / math.sqrt(rifle.damage) + 0.2)
-	Viewmodel.fire()
-	recoil += 0.028
-	Effects.shake(0.35)
-	if scope < 0.8 then
-		-- blocky muzzle flash
-		for _ = 1, 7 do
-			Effects.piece(muzzle, dir * math.random(8, 22) + Vector3.new(math.random(-5, 5), math.random(-3, 6), math.random(-5, 5)),
-				Vector3.one * 0.22, rifle.tracer, 0.18, { gravity = 0, neon = true, floor = false })
+	local dist = (point - origin).Magnitude
+	local travel = Config.flight(dist)
+	local offset = if view then point - view:center() else Vector3.zero
+	local lastTarget = point
+	local function target(): Vector3
+		if view and not view.finished then
+			lastTarget = view:center() + offset
 		end
+		return lastTarget
 	end
 
+	local cinematic = false
 	if view then
 		local hp = view.inst:GetAttribute("HP") :: number
-		local damage = rifle.damage * (if info.head then Config.HeadshotDamage else 1)
-		local kill = hp <= damage
-		local dist = (point - origin).Magnitude
+		local kill = hp <= ball.damage * (if info.head then Config.HeadshotDamage else 1)
 		local special = info.head or view.golden or view.def.rarity == "Mythic" or view.def.rarity == "Boss"
-		if kill and special and scope > 0.8 and dist > 60 and now > nextBulletCam then
-			-- BULLET CAM!
-			nextBulletCam = now + 12
-			local bullet = Instance.new("Part")
-			bullet.Anchored = true
-			bullet.CanCollide = false
-			bullet.CanQuery = false
-			bullet.CanTouch = false
-			bullet.Size = Vector3.new(0.5, 0.5, 1.5)
-			bullet.Color = rifle.tracer
-			bullet.Material = Enum.Material.Neon
-			bullet.CFrame = CFrame.lookAt(from, point)
-			bullet.Parent = workspace
-			local travel = math.clamp(dist / 260, 0.8, 1.5)
-			local cam: any = { part = bullet, view = view, from = from, start = now, travel = travel, hitAt = nil, saved = camera.CFrame,
-				side = if math.random() < 0.5 then -1 else 1, lastCenter = view:center(), puff = 0, camPos = origin }
-			bulletCam = cam
-			view.holdDeath = now + travel
-			camera.CameraType = Enum.CameraType.Scriptable
-			Hud.cinema(true)
-			Sound.play("whoosh", 0.6)
-			return
+		cinematic = kill and special and focus > 0.8 and dist > 60 and now > nextBallCam
+		if cinematic then
+			travel = math.clamp(dist / 230, 0.9, 1.5)
 		end
 		if kill then
-			view.holdDeath = now + dist / 900
+			view.holdDeath = now + travel
 		end
 	end
-	local color = rifle.tracer
-	Effects.tracer(from, point, color, 900, function()
+
+	local thrown = ball
+	local throw = Effects.throw(thrown, Viewmodel.ballPosition(), target, travel, function()
 		if view then
-			Effects.confetti(point, 6, 14, 0.4, { color, Color3.new(1, 1, 1) })
+			Effects.confetti(lastTarget, thrown.sparks, 12 + thrown.sparks * 0.3, 0.45, thrown.trail)
 		else
 			Effects.puff(point, 5, 0.7)
+			Sound.play("dribble", 0.9)
 		end
 	end)
+	if cinematic then
+		-- BALL CAM!
+		nextBallCam = now + 12
+		ballCam = { throw = throw, view = view, hitAt = nil, saved = camera.CFrame, side = if math.random() < 0.5 then -1 else 1,
+			lastCenter = view:center(), camPos = origin, dir = dir }
+		camera.CameraType = Enum.CameraType.Scriptable
+		Hud.cinema(true)
+		Sound.play("whoosh", 0.6)
+	end
 end
 
--- Moves the camera while the bullet flies and the animal gets bonked.
-local function stepBulletCam(cam: BulletCam, dt: number, now: number)
+-- Chases the ball through the air, then circles the dino while it gets dunked on.
+local function stepBallCam(cam: BallCam, dt: number, now: number)
 	local camera = workspace.CurrentCamera
 	if not cam.view.finished then
 		cam.lastCenter = cam.view:center()
@@ -204,26 +192,19 @@ local function stepBulletCam(cam: BulletCam, dt: number, now: number)
 	local target = cam.lastCenter
 	local size = cam.view.def.scale * 3 + 3
 	if not cam.hitAt then
-		local u = math.min((now - cam.start) / cam.travel, 1)
-		local eased = u * u * 0.55 + u * 0.45
-		local pos = cam.from:Lerp(target, eased)
-		local aim = CFrame.lookAt(pos, target + (target - cam.from).Unit)
-		cam.part.CFrame = aim * CFrame.Angles(0, 0, now * 25)
-		-- spiral trail
-		if now > cam.puff then
-			cam.puff = now + 0.02
-			local a = now * 22
-			Effects.piece(pos + aim.RightVector * math.cos(a) * 0.7 + aim.UpVector * math.sin(a) * 0.7, Vector3.zero,
-				Vector3.one * 0.28, rifle.tracer, 0.5, { gravity = 0, neon = true, floor = false })
+		local pos, u = cam.throw.pos, cam.throw.u
+		if cam.throw.vel.Magnitude > 1 then
+			cam.dir = cam.throw.vel.Unit
 		end
-		local swing = (1 - u) * 2.6 + 1.2
-		cam.camPos = (aim * CFrame.new(cam.side * swing, 0.9, 5.5 - u * 1.5)).Position
-		camera.CFrame = CFrame.lookAt(cam.camPos, pos + aim.LookVector * 6)
-		camera.FieldOfView = 70 + u * 18
-		if u >= 1 then
+		local aim = CFrame.lookAt(pos, pos + cam.dir)
+		cam.camPos = (aim * CFrame.new(cam.side * ((1 - u) * 2.6 + 1.6), 1.1, 7.5 - u * 2)).Position
+		camera.CFrame = CFrame.lookAt(cam.camPos, pos + cam.dir * 5)
+		camera.FieldOfView = 70 + u * 16
+		if cam.throw.landed then
 			cam.hitAt = now
-			cam.part.Transparency = 1
-			cam.camPos = target - aim.LookVector * size * 1.6 + aim.RightVector * cam.side * size * 0.7 + Vector3.new(0, size * 0.35, 0)
+			local flat = (cam.dir * Vector3.new(1, 0, 1) + Vector3.new(0, 0, 0.001)).Unit
+			local right = flat:Cross(Vector3.yAxis)
+			cam.camPos = target - flat * size * 1.6 + right * cam.side * size * 0.7 + Vector3.new(0, size * 0.35, 0)
 			Effects.shake(0.8)
 		end
 	else
@@ -233,22 +214,22 @@ local function stepBulletCam(cam: BulletCam, dt: number, now: number)
 		camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(cam.camPos, target), Util.damp(14, dt))
 		camera.FieldOfView = Util.lerp(camera.FieldOfView, 58, Util.damp(8, dt))
 		if held > 1.9 then
-			endBulletCam()
+			endBallCam()
 		end
 	end
 end
 
--- ------------------------------------------------------------------ animals
-local animals = workspace:WaitForChild("Animals")
-local function addAnimal(inst: Instance)
+-- ------------------------------------------------------------------ dinos
+local dinos = workspace:WaitForChild("Dinos")
+local function addDino(inst: Instance)
 	if inst:GetAttribute("Species") and inst:GetAttribute("State") ~= "Dead" then
-		local view = AnimalView.new(inst)
+		local view = DinoView.new(inst)
 		views[inst.Name] = view
 		Effects.puff(view.pos, 5, view.def.scale * 0.7)
 	end
 end
-animals.ChildAdded:Connect(addAnimal)
-animals.ChildRemoved:Connect(function(inst)
+dinos.ChildAdded:Connect(addDino)
+dinos.ChildRemoved:Connect(function(inst)
 	local view = views[inst.Name]
 	if view then
 		views[inst.Name] = nil
@@ -268,7 +249,7 @@ Remotes.ShotResult.OnClientEvent:Connect(function(r: any)
 			Hud.hitmarker(if r.head then Color3.fromRGB(255, 220, 70) else Color3.new(1, 1, 1), false)
 			Sound.play("hit")
 			if view and not view.finished then
-				Effects.text(view:center(), if r.head then "HEAD!" else "ouch", Color3.new(1, 1, 1), 26, 0.7)
+				Effects.text(view:center(), if r.head then "HEAD!" else "boing", Color3.new(1, 1, 1), 26, 0.7)
 			end
 			return
 		end
@@ -276,26 +257,28 @@ Remotes.ShotResult.OnClientEvent:Connect(function(r: any)
 		Hud.feed("+" .. Util.commas(r.coins), 40, Color3.fromRGB(255, 215, 70))
 		local extras = {}
 		if r.head then
-			table.insert(extras, "HEADSHOT")
+			table.insert(extras, "SLAM DUNK")
 		end
 		if r.golden then
 			table.insert(extras, "GOLDEN x" .. Config.GoldenMultiplier)
 		end
 		if r.dist > Config.LongShotStuds then
-			table.insert(extras, "LONG SHOT")
+			table.insert(extras, "3-POINTER")
 		end
 		Hud.feed(r.name .. (if #extras > 0 then "  -  " .. table.concat(extras, " + ") else ""), 24, Config.RarityColors[r.rarity])
 		Hud.combo(r.combo)
 	end)
 end)
 
-Remotes.ShotFX.OnClientEvent:Connect(function(shooter: Player, point: Vector3, rifleId: string)
+Remotes.ShotFX.OnClientEvent:Connect(function(shooter: Player, point: Vector3, ballId: string)
 	local character = shooter.Character
 	local hand = character and (character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")) :: BasePart?
-	local spec = Config.RifleById[rifleId]
+	local spec = Config.BallById[ballId]
 	if hand and spec then
-		Effects.tracer(hand.Position + (point - hand.Position).Unit * 4, point, spec.tracer, 700, function()
-			Effects.puff(point, 3, 0.6)
+		Effects.throw(spec, hand.Position, function()
+			return point
+		end, Config.flight((point - hand.Position).Magnitude), function()
+			Effects.confetti(point, spec.sparks // 2, 12, 0.4, spec.trail)
 		end)
 	end
 end)
@@ -311,18 +294,18 @@ end)
 -- ------------------------------------------------------------------ input
 Hud.build({
 	fire = function()
-		fire()
+		throwBall()
 	end,
 	reload = function()
 		reload()
 	end,
-	scopeToggle = function()
-		wantScope = not wantScope
+	focusToggle = function()
+		wantFocus = not wantFocus
 	end,
 })
 Hud.onShopToggle = function(open)
 	if open then
-		wantScope = false
+		wantFocus = false
 	end
 end
 
@@ -332,7 +315,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		return
 	end
 	if key == Enum.KeyCode.B or key == Enum.KeyCode.ButtonY then
-		if not bulletCam then
+		if not ballCam then
 			Hud.toggleShop()
 		end
 	elseif key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.ButtonL3 then
@@ -340,9 +323,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif processed or Hud.shopOpen then
 		return
 	elseif kind == Enum.UserInputType.MouseButton1 or key == Enum.KeyCode.ButtonR2 then
-		fire()
+		throwBall()
 	elseif kind == Enum.UserInputType.MouseButton2 or key == Enum.KeyCode.ButtonL2 then
-		wantScope = true
+		wantFocus = true
 	elseif key == Enum.KeyCode.R or key == Enum.KeyCode.ButtonX then
 		reload()
 	elseif key == Enum.KeyCode.F or key == Enum.KeyCode.DPadUp then
@@ -352,33 +335,33 @@ end)
 UserInputService.InputEnded:Connect(function(input)
 	local key, kind = input.KeyCode, input.UserInputType
 	if kind == Enum.UserInputType.MouseButton2 or key == Enum.KeyCode.ButtonL2 then
-		wantScope = false
+		wantFocus = false
 	elseif key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.ButtonL3 then
 		holdBreath = false
 	end
 end)
 
 -- ------------------------------------------------------------------ frame loops
-RunService:BindToRenderStep("SniperCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RunService:BindToRenderStep("DinoDunkCamera", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local camera = workspace.CurrentCamera
 	local now = os.clock()
 	local shakeCF = Effects.step(dt, camera.CFrame.Position)
 
 	if reloadUntil and now >= reloadUntil then
 		reloadUntil = nil
-		ammo = rifle.mag
-		Hud.setAmmo(ammo, rifle, false)
+		ammo = ball.mag
+		Hud.setAmmo(ammo, ball, false)
 	elseif ammo == 0 and not reloadUntil and now > readyAt then
 		reload()
 	end
 
-	local scoping = wantScope and not reloadUntil and not Hud.shopOpen and alive()
-	scope += ((if scoping then 1 else 0) - scope) * Util.damp(if scoping then 13 else 17, dt)
-	if scoping and scope > 0.995 then
-		scope = 1
+	local focusing = wantFocus and not reloadUntil and not Hud.shopOpen and alive()
+	focus += ((if focusing then 1 else 0) - focus) * Util.damp(if focusing then 13 else 17, dt)
+	if focusing and focus > 0.995 then
+		focus = 1
 	end
 
-	-- animals (after our own cam maths so bullet cam sees fresh positions)
+	-- dinos (after our own cam maths so ball cam sees fresh positions)
 	local serverNow = workspace:GetServerTimeNow()
 	local parts: { BasePart }, cframes: { CFrame } = {}, {}
 	local bossFraction: number? = nil
@@ -394,26 +377,25 @@ RunService:BindToRenderStep("SniperCamera", Enum.RenderPriority.Camera.Value + 1
 	Hud.setBoss(bossFraction)
 	Ambient.step()
 
-	local cam = bulletCam
+	local cam = ballCam
 	if cam then
-		stepBulletCam(cam, dt, now)
+		stepBallCam(cam, dt, now)
 		camera.CFrame *= shakeCF
 		Viewmodel.setHidden(true)
-		Hud.step(dt, 0, 0)
+		Hud.step(dt, 0)
 		return
 	end
 
-	-- scope zoom, breathing sway and recoil. We add only the change since last frame,
+	-- focus zoom, breathing sway and shake. We add only the change since last frame,
 	-- because Roblox's camera script keeps whatever direction we leave it in.
-	camera.FieldOfView = Util.lerp(BASE_FOV, rifle.zoom, Util.smooth(scope))
+	camera.FieldOfView = Util.lerp(BASE_FOV, ball.zoom, Util.smooth(focus))
 	UserInputService.MouseDeltaSensitivity = math.max(camera.FieldOfView / BASE_FOV, 0.12)
-	local swaySize = scope * (if holdBreath then 0.0004 else 0.0028)
+	local swaySize = focus * (if holdBreath then 0.0003 else 0.0018)
 	local sway = Vector2.new(math.sin(now * 1.1) + math.sin(now * 2.3) * 0.3, math.sin(now * 1.7 + 1)) * swaySize
 	local sx, sy = shakeCF:ToOrientation()
-	sway += Vector2.new(sy, sx) * (1 - scope * 0.75)
-	recoil *= math.exp(-7 * dt)
-	camera.CFrame *= CFrame.Angles(sway.Y - swayPrev.Y + recoil - recoilPrev, sway.X - swayPrev.X, 0)
-	swayPrev, recoilPrev = sway, recoil
+	sway += Vector2.new(sy, sx) * (1 - focus * 0.75)
+	camera.CFrame *= CFrame.Angles(sway.Y - swayPrev.Y, sway.X - swayPrev.X, 0)
+	swayPrev = sway
 
 	-- landing dip
 	local h = humanoid()
@@ -429,14 +411,14 @@ RunService:BindToRenderStep("SniperCamera", Enum.RenderPriority.Camera.Value + 1
 	if root and not falling then
 		speed = (root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude
 	end
-	Viewmodel.setHidden(scope > 0.85 or not alive())
-	Viewmodel.step(dt, camera.CFrame, scope, speed)
-	Hud.step(dt, scope, recoil * 10)
+	Viewmodel.setHidden(not alive())
+	Viewmodel.step(dt, camera.CFrame, focus, speed, ammo)
+	Hud.step(dt, focus)
 
 	if now - lastScan > 0.08 then
 		lastScan = now
 		local info, point
-		if scope > 0.8 then
+		if focus > 0.8 then
 			info, point = cast(camera.CFrame.Position, camera.CFrame.LookVector)
 		end
 		if info and point then
@@ -448,10 +430,10 @@ RunService:BindToRenderStep("SniperCamera", Enum.RenderPriority.Camera.Value + 1
 	end
 end)
 
--- Hide the third-person gun for its owner; everyone else still sees it.
+-- Hide the third-person ball for its owner; everyone else still sees it.
 local function onCharacter(character: Model)
 	local function hide(tool: Instance)
-		if tool.Name ~= "Sniper" then
+		if tool.Name ~= "DinoDunk" then
 			return
 		end
 		local function each(d: Instance)
@@ -472,7 +454,7 @@ local function onCharacter(character: Model)
 	equip()
 end
 
-player:GetAttributeChangedSignal("Rifle"):Connect(equip)
+player:GetAttributeChangedSignal("Ball"):Connect(equip)
 player.CharacterAdded:Connect(onCharacter)
 if player.Character then
 	task.spawn(onCharacter, player.Character)
@@ -490,7 +472,7 @@ task.spawn(function()
 end)
 
 Ambient.start()
-for _, inst in animals:GetChildren() do
-	addAnimal(inst)
+for _, inst in dinos:GetChildren() do
+	addDino(inst)
 end
 equip()

@@ -22,12 +22,6 @@ function Clips.Idle(add, t, _, s)
 	add("Head", sin(t * 2.6 + 0.6) * 0.05, sin(t * 0.7) * 0.22, 0)
 	add("Tail", 0, sin(t * 5) * 0.35, 0)
 	add("Tail2", 0, sin(t * 5 - 0.8) * 0.4, 0)
-	-- quick ear flick every few seconds
-	local flick = math.max(0, sin(t * 1.1)) ^ 24 * sin(t * 40) * 0.5
-	add("EarL", 0, 0, 0.06 * sin(t * 2) + flick)
-	add("EarR", 0, 0, -0.06 * sin(t * 2.2))
-	add("Trunk", sin(t * 1.4) * 0.2, 0, sin(t * 0.9) * 0.15)
-	add("Trunk2", sin(t * 1.4 - 0.7) * 0.35, 0, sin(t * 0.9 - 0.7) * 0.2)
 	add("WingL", 0, 0, 0.05 * sin(t * 2.6))
 	add("WingR", 0, 0, -0.05 * sin(t * 2.6))
 end
@@ -38,22 +32,6 @@ function Clips.Graze(add, t, p, s)
 	add("Head", -0.95 + chew * 0.07, sin(t * 0.8) * 0.25, 0)
 	add("Body", -0.07, 0, 0)
 	add("Jaw", -0.2 + chew * 0.2)
-	add("Trunk", 0.6 + sin(t * 3) * 0.3)
-end
-
-function Clips.Peck(add, t, _, s)
-	-- three quick pecks, then a look around
-	local c = t % 2.2
-	local peck = if c < 1.35 then abs(sin(c / 1.35 * pi * 3)) else 0
-	add("Body", -peck * 0.65, 0, 0)
-	add("Head", -peck * 0.6, if c > 1.35 then sin((c - 1.35) * 7.4) * 0.8 else 0, 0)
-	add("LegFL", peck * 0.65)
-	add("LegFR", peck * 0.65)
-	add("Tail", peck * 0.4, sin(t * 6) * 0.2)
-	add("WingL", 0, 0, -peck * 0.3)
-	add("WingR", 0, 0, peck * 0.3)
-	add("Jaw", -peck * 0.3)
-	add("Body", 0, 0, 0, 0, sin(t * 3) * 0.03 * s, 0)
 end
 
 function Clips.Look(add, t, p, s)
@@ -62,8 +40,6 @@ function Clips.Look(add, t, p, s)
 	local c = t % 3.2
 	add("Head", 0.12, keys(c, { { 0, 0 }, { 0.18, 0.9 }, { 1, 0.9 }, { 1.2, -0.9 }, { 2, -0.9 }, { 2.2, 0 }, { 3.2, 0 } }),
 		keys(c, { { 2.2, 0 }, { 2.35, 0.45 }, { 2.9, 0.45 }, { 3.1, 0 } }))
-	add("EarL", 0, 0, 0.2)
-	add("EarR", 0, 0, -0.2)
 end
 
 function Clips.Sleep(add, t, _, s)
@@ -74,8 +50,6 @@ function Clips.Sleep(add, t, _, s)
 	add("LegFR", 1.25, 0, 0, 0, 0.35 * s, 0)
 	add("LegBL", -1.25, 0, 0, 0, 0.35 * s, 0)
 	add("LegBR", -1.25, 0, 0, 0, 0.35 * s, 0)
-	add("EarL", -0.3, 0, 0.3)
-	add("EarR", -0.3, 0, -0.3)
 	add("Tail", -0.4, 0.5)
 	add("Jaw", -0.12 - breathe * 0.12)
 end
@@ -90,24 +64,8 @@ function Clips.Dance(add, t, _, s)
 	add("LegBL", -0.95 + math.max(0, sin(b)) * 0.7)
 	add("LegBR", -0.95 + math.max(0, -sin(b)) * 0.7)
 	add("Tail", 0, sin(b * 2) * 0.8)
-	add("EarL", 0, 0, sin(b) * 0.5)
-	add("EarR", 0, 0, sin(b) * 0.5)
 	add("WingL", 0, 0, -1 - sin(b) * 0.7)
 	add("WingR", 0, 0, 1 - sin(b) * 0.7)
-	add("Trunk", 1 + sin(b) * 0.6)
-	add("Trunk2", 0.8 + sin(b - 1) * 0.6)
-end
-
-function Clips.BirdDance(add, t, _, s)
-	local b = t * 8
-	add("Body", 0, sin(b * 0.5) * 0.9, sin(b) * 0.25, sin(b) * 0.2 * s, abs(sin(b)) * 0.6 * s, 0)
-	add("Head", sin(b * 2) * 0.4, 0, -sin(b) * 0.4, 0, 0, -math.max(0, sin(b * 2)) * 0.25 * s)
-	add("LegFL", math.max(0, sin(b)) * 1.1)
-	add("LegFR", math.max(0, -sin(b)) * 1.1)
-	add("WingL", 0, 0, -1.2 - sin(b * 2) * 0.7)
-	add("WingR", 0, 0, 1.2 + sin(b * 2) * 0.7)
-	add("Tail", 0, sin(b * 2) * 0.7)
-	add("Jaw", -0.3 - sin(b * 2) * 0.25)
 end
 
 -- ---------------------------------------------------------------- getting around
@@ -120,10 +78,6 @@ function Clips.Walk(add, t, p, s)
 	add("Head", sin(p * 2) * 0.09, 0, -sin(p) * 0.06)
 	add("Tail", 0.1, sin(p) * 0.45)
 	add("Tail2", 0, sin(p - 0.8) * 0.5)
-	add("EarL", 0, 0, abs(sin(p)) * 0.15)
-	add("EarR", 0, 0, -abs(sin(p)) * 0.15)
-	add("Trunk", sin(p) * 0.3)
-	add("Trunk2", sin(p - 0.8) * 0.4)
 end
 
 function Clips.Run(add, t, p, s)
@@ -136,46 +90,58 @@ function Clips.Run(add, t, p, s)
 	add("Head", -sin(p + 0.3) * 0.25)
 	add("Tail", 0.7 + sin(p) * 0.35, sin(p * 2) * 0.2)
 	add("Tail2", 0.2 + sin(p - 0.8) * 0.4)
-	add("EarL", 0.8 + sin(p) * 0.35)
-	add("EarR", 0.8 + sin(p - 0.3) * 0.35)
-	add("Trunk", 0.6 + sin(p) * 0.5)
-	add("Trunk2", 0.4 + sin(p - 0.8) * 0.6)
 end
 
-function Clips.Hop(add, t, p, s)
-	-- p goes 0..2pi per hop; first half in the air
-	local air = math.max(0, sin(p))
-	local crouch = math.max(0, -sin(p))
-	add("Body", cos(p) * 0.35 * (if air > 0 then 1 else 0.2), 0, 0, 0, (air * 1.9 - crouch * 0.18) * s, 0)
-	add("LegFL", air * 1.1)
-	add("LegFR", air * 1.1)
-	add("LegBL", -air * 1.4 + crouch * 0.4)
-	add("LegBR", -air * 1.4 + crouch * 0.4)
-	add("Head", -cos(p) * 0.2)
-	add("EarL", -cos(p) * 0.6 + 0.3, 0, 0.1)
-	add("EarR", -cos(p) * 0.6 + 0.3, 0, -0.1)
-	add("Tail", air * 0.6)
+function Clips.Strut(add, t, p, s)
+	-- cool two-legged walk with a head bob
+	add("LegFL", sin(p) * 0.75)
+	add("LegFR", -sin(p) * 0.75)
+	add("Body", 0.04, sin(p) * 0.1, sin(p) * 0.09, 0, abs(cos(p)) * 0.2 * s, 0)
+	add("Head", sin(p * 2) * 0.06, -sin(p) * 0.1, -sin(p) * 0.08, 0, 0, sin(p * 2) * 0.13 * s)
+	add("WingL", 0.35 - sin(p) * 0.5)
+	add("WingR", 0.35 + sin(p) * 0.5)
+	add("Tail", 0.08, -sin(p) * 0.35)
+	add("Tail2", 0, -sin(p - 0.8) * 0.4)
 end
 
-function Clips.Waddle(add, t, p, s)
-	add("Body", 0, sin(p) * 0.14, sin(p) * 0.24, 0, abs(cos(p)) * 0.12 * s, 0)
-	add("LegFL", sin(p) * 0.8, 0, -sin(p) * 0.2)
-	add("LegFR", -sin(p) * 0.8, 0, -sin(p) * 0.2)
-	-- classic chicken head-bob
-	add("Head", 0, -sin(p) * 0.14, -sin(p) * 0.2, 0, 0, sin(p * 2) * 0.16 * s)
-	add("Tail", 0, sin(p) * 0.4)
-	add("WingL", 0, 0, -0.12 - abs(sin(p)) * 0.15)
-	add("WingR", 0, 0, 0.12 + abs(sin(p)) * 0.15)
+function Clips.Sprint(add, t, p, s)
+	-- head down, tail up, tiny arms flailing
+	add("LegFL", sin(p) * 1.25)
+	add("LegFR", -sin(p) * 1.25)
+	add("Body", -0.24, sin(p) * 0.08, 0, 0, abs(cos(p)) * 0.55 * s, 0)
+	add("Head", 0.3 + sin(p * 2) * 0.1, 0, sin(p) * 0.08)
+	add("Jaw", -0.5 + sin(t * 24) * 0.15)
+	add("WingL", 0.6 + sin(t * 26) * 0.6, 0, -0.5)
+	add("WingR", 0.6 - sin(t * 26) * 0.6, 0, 0.5)
+	add("Tail", 0.3, sin(p) * 0.3)
+	add("Tail2", 0.1, sin(p - 0.8) * 0.45)
 end
 
-function Clips.Panic(add, t, p, s)
-	-- waddlers run screaming with their wings up
-	Clips.Waddle(add, t, p, s)
-	add("Body", -0.25, 0, 0, 0, abs(sin(p)) * 0.4 * s, 0)
-	add("Head", 0.45 + sin(t * 30) * 0.1)
-	add("Jaw", -0.55 + sin(t * 25) * 0.2)
-	add("WingL", 0, 0, -1.6 + sin(t * 32) * 0.7)
-	add("WingR", 0, 0, 1.6 - sin(t * 32) * 0.7)
+function Clips.BallerDance(add, t, _, s)
+	-- spin the ball on one claw and groove
+	local b = t * 7
+	add("Body", 0.12, sin(b * 0.5) * 0.5, sin(b) * 0.16, sin(b) * 0.18 * s, abs(sin(b)) * 0.45 * s, 0)
+	add("Head", 0.3 + sin(b * 2) * 0.15, 0, -sin(b) * 0.25)
+	add("LegFL", math.max(0, sin(b)) * 0.9)
+	add("LegFR", math.max(0, -sin(b)) * 0.9)
+	add("WingL", 0.6 + sin(b * 2) * 0.6, 0, -0.9)
+	add("WingR", 2.4, 0, 0.3)
+	add("Tail", 0.1, sin(b * 2) * 0.6)
+	add("Tail2", 0, sin(b * 2 - 0.8) * 0.6)
+	add("Jaw", -0.25 - sin(b * 2) * 0.2)
+end
+
+function Clips.BipedSleep(add, t, _, s)
+	local breathe = sin(t * 1.5)
+	add("Body", 0.05, 0, 0.05, 0, (-0.75 + breathe * 0.05) * s, 0)
+	add("Head", -0.55 + breathe * 0.06, 0.3, 0.18)
+	add("LegFL", 1.35, 0, -0.15)
+	add("LegFR", 1.35, 0, 0.15)
+	add("WingL", 0.3)
+	add("WingR", 0.3)
+	add("Tail", -0.25, 0.6)
+	add("Tail2", 0, 0.6)
+	add("Jaw", -0.12 - breathe * 0.12)
 end
 
 function Clips.Fly(add, t, p, s)
@@ -212,14 +178,10 @@ function Clips.Scared(add, t, _, s)
 	add("LegFR", 0.7 * jump, 0, 0.6 * jump)
 	add("LegBL", -0.7 * jump, 0, -0.6 * jump)
 	add("LegBR", -0.7 * jump, 0, 0.6 * jump)
-	add("EarL", 0, 0, 0.5)
-	add("EarR", 0, 0, -0.5)
 	add("Tail", 1.1)
 	add("Jaw", -0.6)
 	add("WingL", 0, 0, -1.4)
 	add("WingR", 0, 0, 1.4)
-	add("Trunk", 1.8)
-	add("Trunk2", 0.8)
 end
 
 function Clips.Roar(add, t, _, s)
@@ -238,18 +200,15 @@ function Clips.Roar(add, t, _, s)
 end
 
 function Clips.Limp(add, t)
-	-- all limbs flail: used while bonked animals fly through the air
+	-- all limbs flail: used while bonked dinos fly through the air
 	for i, name in { "LegFL", "LegFR", "LegBL", "LegBR" } do
 		add(name, sin(t * 22 + i * 1.7) * 1.1, 0, cos(t * 18 + i) * 0.4)
 	end
 	add("Head", 0.35, sin(t * 20) * 0.35, sin(t * 16) * 0.3)
-	add("EarL", sin(t * 25) * 0.8)
-	add("EarR", cos(t * 25) * 0.8)
 	add("WingL", 0, 0, -1 + sin(t * 24))
 	add("WingR", 0, 0, 1 - cos(t * 24))
 	add("Tail", 0, sin(t * 26) * 0.9)
 	add("Jaw", -0.6)
-	add("Trunk", sin(t * 20))
 end
 
 function Clips.Stiff(add)
@@ -268,6 +227,8 @@ end
 function Animator.newPose(): Rig.Pose
 	return {}
 end
+
+local KNEES: { [string]: string } = { LegFL = "LegFL2", LegFR = "LegFR2", LegBL = "LegBL2", LegBR = "LegBR2" }
 
 -- Builds a pose from weighted clips. `states` = { {clipName, weight, time} }
 function Animator.mix(pose: Rig.Pose, states: { { any } }, phase: number, scale: number)
@@ -296,20 +257,65 @@ function Animator.mix(pose: Rig.Pose, states: { { any } }, phase: number, scale:
 			Clips[state[1]](add, state[3], phase, scale)
 		end
 	end
+	-- Follow-through: knees fold whenever a leg swings, and the tail tip chases the tail.
+	for leg, knee in pairs(KNEES) do
+		local ch = pose[leg]
+		if ch then
+			local k = pose[knee] or { 0, 0, 0, 0, 0, 0 }
+			k[1] = -math.min(math.abs(ch[1]) * 0.8, 1.5)
+			pose[knee] = k
+		end
+	end
+	local tail = pose.Tail2
+	if tail then
+		pose.Tail3 = { tail[1] * 1.2, tail[2] * 1.2, tail[3], 0, 0, 0 }
+	end
 end
 
--- Which clip plays for a server state, given how the animal gets around.
+-- Which clip plays for a server state, given how the dino gets around.
 function Animator.clipFor(state: string, gait: string): string
-	if state == "Move" then
-		return if gait == "hop" then "Hop" elseif gait == "waddle" then "Waddle" elseif gait == "fly" then "Fly" else "Walk"
+	if gait == "fly" then
+		return if state == "Run" or state == "Scared" then "FlyFast" else "Fly"
+	elseif state == "Move" then
+		return if gait == "biped" then "Strut" else "Walk"
 	elseif state == "Run" then
-		return if gait == "hop" then "Hop" elseif gait == "waddle" then "Panic" elseif gait == "fly" then "FlyFast" else "Run"
-	elseif gait == "fly" then
-		return if state == "Scared" then "FlyFast" else "Fly"
-	elseif gait == "waddle" then
-		return if state == "Graze" then "Peck" elseif state == "Dance" then "BirdDance" else state
+		return if gait == "biped" then "Sprint" else "Run"
+	elseif gait == "biped" and state == "Dance" then
+		return "BallerDance"
+	elseif gait == "biped" and state == "Sleep" then
+		return "BipedSleep"
 	end
 	return state
+end
+
+-- ---------------------------------------------------------------- dribbling
+-- Runs after the clips. w = how much we are { dribble, resting, spinning } (adds up to 1).
+function Animator.dribble(pose: Rig.Pose, d: Rig.Dribble, t: number, w: { number }, moving: boolean, s: number)
+	local rate = math.clamp(2.6 / math.sqrt(math.max(d.top, 0.5) / 2), 0.9, 2.6) * (if moving then 1.25 else 1)
+	local u = (t * rate) % 1
+	local h = 4 * u * (1 - u) -- 0 on the floor, 1 in the hand
+	local bounce = if d.kind == "air" then (h - 1) * d.top - d.radius else h * math.max(d.top - d.radius, 0.3)
+	local spinX = if d.kind == "arm" then d.radius * 0.6 else -d.x
+	pose.Ball = {
+		-t * 7 * w[1], t * 16 * w[3], 0,
+		spinX * w[3],
+		bounce * w[1] + (if d.kind == "air" then -d.radius else 0) * w[2] + (d.spinY - d.radius) * w[3] + sin(t * 7) * 0.12 * s * w[3],
+		0,
+	}
+	local limb = if d.kind == "arm" then pose.WingR elseif d.kind == "leg" and not moving then pose.LegFR else nil
+	if limb then
+		if d.kind == "arm" then
+			-- hand rides the ball down, waits, and meets it on the way up
+			limb[1] = Util.lerp(limb[1], 0.25 + h * 0.6, w[1])
+			limb[3] = Util.lerp(limb[3], 0.15, w[1])
+		else
+			limb[1] += math.max(0, h - 0.35) * 0.9 * w[1]
+		end
+	end
+	local head = pose.Head
+	if head and not moving then
+		head[1] += (h - 0.5) * 0.06 * w[1] -- eyes follow the ball
+	end
 end
 
 -- ---------------------------------------------------------------- getting bonked

@@ -1,30 +1,30 @@
 --!strict
--- Spawns animals and decides what they do. Animals have no parts on the server: each one is a
--- Configuration in workspace.Animals with attributes, and every client draws and animates it.
+-- Spawns dinos and decides what they do. Dinos have no parts on the server: each one is a
+-- Configuration in workspace.Dinos with attributes, and every client draws and animates it.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
-local Animals = require(Shared.Animals)
+local Dinos = require(Shared.Dinos)
 local Motion = require(Shared.Motion)
 local MapBuilder = require(script.Parent.MapBuilder)
 
-local AnimalService = {}
+local DinoService = {}
 
-export type Animal = {
-	id: string, inst: Configuration, species: string, def: Animals.Species, golden: boolean,
+export type Dino = {
+	id: string, inst: Configuration, species: string, def: Dinos.Species, golden: boolean,
 	hp: number, nextAt: number, state: string, dead: boolean, leaveAt: number?,
 	damage: { [Player]: number },
 }
 
-AnimalService.animals = {} :: { [string]: Animal }
+DinoService.dinos = {} :: { [string]: Dino }
 local obstacles: { MapBuilder.Obstacle } = {}
-local folder = workspace:WaitForChild("Animals")
+local folder = workspace:WaitForChild("Dinos")
 local rng = Random.new()
 local FLAT = Vector3.new(1, 0, 1)
 
-function AnimalService.now(): number
+function DinoService.now(): number
 	return workspace:GetServerTimeNow()
 end
 
@@ -41,7 +41,7 @@ local function clearPath(a: Vector3, b: Vector3, pad: number): boolean
 	return true
 end
 
-local function randomSpot(def: Animals.Species): Vector3
+local function randomSpot(def: Dinos.Species): Vector3
 	local f = Config.Field
 	local y = if def.fly then rng:NextNumber(24, 52) else 0
 	for _ = 1, 30 do
@@ -53,31 +53,31 @@ local function randomSpot(def: Animals.Species): Vector3
 	return Vector3.new(0, y, 0)
 end
 
-local function setState(a: Animal, state: string, duration: number)
+local function setState(a: Dino, state: string, duration: number)
 	a.state = state
-	a.nextAt = AnimalService.now() + duration
-	a.inst:SetAttribute("StateAt", AnimalService.now())
+	a.nextAt = DinoService.now() + duration
+	a.inst:SetAttribute("StateAt", DinoService.now())
 	a.inst:SetAttribute("State", state)
 end
 
-local function moveTo(a: Animal, target: Vector3, speed: number, state: string)
-	local now = AnimalService.now()
+local function moveTo(a: Dino, target: Vector3, speed: number, state: string)
+	local now = DinoService.now()
 	local from = Motion.position(a.inst, now)
 	local duration = math.max((target - from).Magnitude / speed, 0.1)
 	Motion.set(a.inst, from, target, now, duration)
 	setState(a, state, duration)
 end
 
-local function halt(a: Animal)
-	local now = AnimalService.now()
+local function halt(a: Dino)
+	local now = DinoService.now()
 	local pos = Motion.position(a.inst, now)
 	Motion.set(a.inst, pos, pos, now, 0)
 end
 
-local function wander(a: Animal, run: boolean, awayFrom: Vector3?)
+local function wander(a: Dino, run: boolean, awayFrom: Vector3?)
 	local def = a.def
 	local f = Config.Field
-	local pos = Motion.position(a.inst, AnimalService.now())
+	local pos = Motion.position(a.inst, DinoService.now())
 	for _ = 1, 14 do
 		local angle = rng:NextNumber(0, math.pi * 2)
 		if awayFrom then
@@ -99,7 +99,7 @@ local function wander(a: Animal, run: boolean, awayFrom: Vector3?)
 	setState(a, "Look", 1.5)
 end
 
-local function think(a: Animal)
+local function think(a: Dino)
 	if a.def.rarity == "Boss" then
 		if a.state == "Move" then
 			halt(a)
@@ -136,15 +136,15 @@ local function think(a: Animal)
 	end
 end
 
-function AnimalService.spawn(species: string): Animal
-	local def = Animals.Species[species]
+function DinoService.spawn(species: string): Dino
+	local def = Dinos.Species[species]
 	local boss = def.rarity == "Boss"
 	local pos = if boss then Vector3.new(0, 0, -120) else randomSpot(def)
 	local golden = not boss and rng:NextNumber() < Config.GoldenChance
 	local id = HttpService:GenerateGUID(false)
 	local inst = Instance.new("Configuration")
 	inst.Name = id
-	local now = AnimalService.now()
+	local now = DinoService.now()
 	inst:SetAttribute("Species", species)
 	inst:SetAttribute("Golden", golden)
 	inst:SetAttribute("HP", def.hp)
@@ -152,33 +152,33 @@ function AnimalService.spawn(species: string): Animal
 	inst:SetAttribute("SpawnAt", now)
 	inst:SetAttribute("Yaw", rng:NextNumber(0, math.pi * 2))
 	Motion.set(inst, pos, pos, now, 0)
-	local a: Animal = {
+	local a: Dino = {
 		id = id, inst = inst, species = species, def = def, golden = golden, hp = def.hp,
 		nextAt = now, state = "Idle", dead = false, damage = {},
 		leaveAt = if boss then now + Config.BossStay else nil,
 	}
 	setState(a, if boss then "Roar" else "Idle", if boss then 2.5 else rng:NextNumber(1, 3))
 	inst.Parent = folder
-	AnimalService.animals[id] = a
+	DinoService.dinos[id] = a
 	return a
 end
 
 local function randomSpecies(): string
 	local total = 0
-	for _, def in Animals.Species do
+	for _, def in Dinos.Species do
 		total += def.weight
 	end
 	local roll = rng:NextNumber(0, total)
-	for id, def in Animals.Species do
+	for id, def in Dinos.Species do
 		roll -= def.weight
 		if roll <= 0 and def.weight > 0 then
 			return id
 		end
 	end
-	return "Bunny"
+	return "Compy"
 end
 
-function AnimalService.scare(a: Animal, from: Vector3)
+function DinoService.scare(a: Dino, from: Vector3)
 	if a.dead or a.def.rarity == "Boss" or a.state == "Scared" or a.state == "Run" then
 		return
 	end
@@ -187,29 +187,29 @@ function AnimalService.scare(a: Animal, from: Vector3)
 	setState(a, "Scared", 0.55)
 end
 
-function AnimalService.scareNear(pos: Vector3, radius: number)
-	for _, a in AnimalService.animals do
-		if (Motion.position(a.inst, AnimalService.now()) - pos).Magnitude < radius then
-			AnimalService.scare(a, pos)
+function DinoService.scareNear(pos: Vector3, radius: number)
+	for _, a in DinoService.dinos do
+		if (Motion.position(a.inst, DinoService.now()) - pos).Magnitude < radius then
+			DinoService.scare(a, pos)
 		end
 	end
 end
 
-local function remove(a: Animal, delayTime: number)
+local function remove(a: Dino, delayTime: number)
 	a.dead = true
-	AnimalService.animals[a.id] = nil
+	DinoService.dinos[a.id] = nil
 	task.delay(delayTime, function()
 		a.inst:Destroy()
 	end)
 end
 
--- Returns true if this hit bonked it.
-function AnimalService.hurt(a: Animal, player: Player, damage: number, direction: Vector3): boolean
+-- Returns true if this hit knocked it out.
+function DinoService.hurt(a: Dino, player: Player, damage: number, direction: Vector3): boolean
 	a.damage[player] = (a.damage[player] or 0) + math.min(damage, a.hp)
 	a.hp -= damage
 	a.inst:SetAttribute("HP", math.max(a.hp, 0))
 	if a.hp > 0 then
-		AnimalService.scare(a, Motion.position(a.inst, AnimalService.now()) - direction * 20)
+		DinoService.scare(a, Motion.position(a.inst, DinoService.now()) - direction * 20)
 		return false
 	end
 	halt(a)
@@ -219,8 +219,8 @@ function AnimalService.hurt(a: Animal, player: Player, damage: number, direction
 	return true
 end
 
-function AnimalService.boss(): Animal?
-	for _, a in AnimalService.animals do
+function DinoService.boss(): Dino?
+	for _, a in DinoService.dinos do
 		if a.def.rarity == "Boss" then
 			return a
 		end
@@ -228,17 +228,17 @@ function AnimalService.boss(): Animal?
 	return nil
 end
 
-function AnimalService.start(mapObstacles: { MapBuilder.Obstacle })
+function DinoService.start(mapObstacles: { MapBuilder.Obstacle })
 	obstacles = mapObstacles
-	for _ = 1, Config.AnimalCount do
-		AnimalService.spawn(randomSpecies())
+	for _ = 1, Config.DinoCount do
+		DinoService.spawn(randomSpecies())
 	end
 	task.spawn(function()
 		while true do
 			task.wait(0.15)
-			local now = AnimalService.now()
+			local now = DinoService.now()
 			local count = 0
-			for _, a in AnimalService.animals do
+			for _, a in DinoService.dinos do
 				if a.leaveAt and now > a.leaveAt then
 					a.inst:SetAttribute("State", "Leave")
 					remove(a, 1.5)
@@ -254,15 +254,15 @@ function AnimalService.start(mapObstacles: { MapBuilder.Obstacle })
 			for _, player in Players:GetPlayers() do
 				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if root then
-					AnimalService.scareNear(root.Position, Config.PlayerScareRadius)
+					DinoService.scareNear(root.Position, Config.PlayerScareRadius)
 				end
 			end
-			-- refill gradually so new animals keep popping in
-			if count < Config.AnimalCount and rng:NextNumber() < 0.2 then
-				AnimalService.spawn(randomSpecies())
+			-- refill gradually so new dinos keep popping in
+			if count < Config.DinoCount and rng:NextNumber() < 0.2 then
+				DinoService.spawn(randomSpecies())
 			end
 		end
 	end)
 end
 
-return AnimalService
+return DinoService
