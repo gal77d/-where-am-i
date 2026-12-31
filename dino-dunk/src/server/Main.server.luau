@@ -11,12 +11,35 @@ local BallModel = require(Shared.BallModel)
 local MapBuilder = require(script.Parent.MapBuilder)
 local DinoService = require(script.Parent.DinoService)
 local PlayerData = require(script.Parent.PlayerData)
+local Plots = require(script.Parent.Plots)
+local Util = require(Shared.Util)
 
 type Hand = { ammo: number, lastThrow: number, reloadDone: number?, combo: number, lastDunk: number }
 local hands: { [Player]: Hand } = {}
 local rng = Random.new()
 
 -- ------------------------------------------------------------------ player state
+local function boost(data: PlayerData.Data): number
+	return 1 + data.rebirths * Config.RebirthBonus
+end
+
+local function perSecond(data: PlayerData.Data): number
+	local total = 0
+	for _, pet in data.pets do
+		total += Plots.income(pet)
+	end
+	return total * boost(data)
+end
+
+local function publishCoins(player: Player, data: PlayerData.Data)
+	player:SetAttribute("Coins", math.floor(data.coins))
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		(stats:FindFirstChild("Coins") :: StringValue).Value = Util.short(data.coins);
+		(stats:FindFirstChild("Dunks") :: IntValue).Value = data.dunks
+	end
+end
+
 local function publish(player: Player)
 	local data = PlayerData.get(player)
 	if not data then
@@ -26,7 +49,21 @@ local function publish(player: Player)
 	for id in data.owned do
 		table.insert(owned, id)
 	end
-	player:SetAttribute("Coins", data.coins)
+	local pets, index = {}, {}
+	for _, pet in data.pets do
+		table.insert(pets, pet.species .. ":" .. pet.mutation)
+	end
+	for id in data.index do
+		table.insert(index, id)
+	end
+	local income = perSecond(data)
+	player:SetAttribute("Pets", table.concat(pets, ","))
+	player:SetAttribute("Index", table.concat(index, ","))
+	player:SetAttribute("Income", income)
+	player:SetAttribute("Boost", boost(data))
+	player:SetAttribute("Rebirths", data.rebirths)
+	player:SetAttribute("ChestAt", data.chestAt)
+	Plots.sync(player, data.pets, income)
 	player:SetAttribute("Ball", data.ball)
 	player:SetAttribute("Owned", table.concat(owned, ","))
 	local q = data.quest
@@ -36,25 +73,27 @@ local function publish(player: Player)
 		player:SetAttribute("QuestReward", q.reward)
 		player:SetAttribute("QuestProgress", q.progress)
 	end
-	local stats = player:FindFirstChild("leaderstats")
-	if stats then
-		(stats:FindFirstChild("Coins") :: IntValue).Value = data.coins;
-		(stats:FindFirstChild("Dunks") :: IntValue).Value = data.dunks
-	end
+	publishCoins(player, data)
 end
 
 local function newQuest(data: PlayerData.Data)
+	-- pick from zones this player's ball can handle
+	local reach = 1
+	for i, ball in Config.Balls do
+		if ball.id == data.ball then
+			reach = math.min(i + 1, #Config.Zones)
+		end
+	end
 	local pool = {}
 	for id, def in Dinos.Species do
-		if def.weight >= 5 then
+		if def.zone <= reach and def.zone >= reach - 2 and def.weight >= 3 then
 			table.insert(pool, id)
 		end
 	end
 	local species = pool[rng:NextInteger(1, #pool)]
-	local def = Dinos.Species[species]
-	local goal = if def.weight >= 13 then rng:NextInteger(3, 5) else rng:NextInteger(1, 3)
+	local goal = rng:NextInteger(2, 4)
 	data.quest = { species = species, goal = goal, progress = 0,
-		reward = Config.QuestRewardBase + goal * def.coins * 2 }
+		reward = math.floor(40 + goal * Dinos.Species[species].income * Config.QuestSeconds * boost(data)) }
 end
 
 local function refill(player: Player)
@@ -135,13 +174,20 @@ local function onJoin(player: Player)
 	if not Config.BallById[data.ball] then
 		data.ball = "Street"
 	end
+	-- drop anything from an older save that no longer exists
+	for i = #data.pets, 1, -1 do
+		if not Dinos.Species[data.pets[i].species] then
+			table.remove(data.pets, i)
+		end
+	end
+	Plots.claim(player)
 	if not data.quest or not Dinos.Species[data.quest.species] then
 		newQuest(data)
 	end
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
 	for _, name in { "Coins", "Dunks" } do
-		local v = Instance.new("IntValue")
+		local v: any = Instance.new(if name == "Coins" then "StringValue" else "IntValue")
 		v.Name = name
 		v.Parent = stats
 	end
@@ -166,10 +212,10 @@ local function reward(player: Player, a: DinoService.Dino, head: boolean, dist: 
 	local now = os.clock()
 	hand.combo = if now - hand.lastDunk <= Config.ComboWindow then hand.combo + 1 else 1
 	hand.lastDunk = now
-	local coins = a.def.coins * share
-	if a.golden then
-		coins *= Config.GoldenMultiplier
-	end
+	local boss = a.def.rarity == "Boss"
+	local pet = { species = a.species, mutation = a.mutation }
+	local worth = Plots.income(pet)
+	local coins = if boss then math.max(500, perSecond(data) * 90) * share else math.max(worth * Config.DunkSeconds, 3) * boost(data)
 	if head then
 		coins *= Config.HeadshotBonus
 	end
@@ -181,25 +227,53 @@ local function reward(player: Player, a: DinoService.Dino, head: boolean, dist: 
 	data.coins += coins
 	data.dunks += 1
 
+	-- It joins your pen. When the pen is full, the weakest dino is sold to make room.
+	local kept, sold = false, 0
+	local isNew = not boss and not data.index[a.species]
+	if not boss then
+		data.index[a.species] = true
+		local weakest, least = 0, math.huge
+		for i, p in data.pets do
+			local w = Plots.income(p)
+			if w < least then
+				weakest, least = i, w
+			end
+		end
+		if #data.pets < Config.PenSlots then
+			table.insert(data.pets, pet)
+			kept = true
+		elseif worth > least then
+			sold = least
+			table.remove(data.pets, weakest)
+			table.insert(data.pets, pet)
+			kept = true
+		else
+			sold = worth
+		end
+		sold = math.floor(sold * Config.SellSeconds * boost(data))
+		data.coins += sold
+	end
+
 	local q = data.quest
 	if q and q.species == a.species then
 		q.progress += 1
 		if q.progress >= q.goal then
 			data.coins += q.reward
 			data.questsDone += 1
-			Remotes.Announce:FireClient(player, "quest", "QUEST DONE!  +" .. q.reward, Color3.fromRGB(120, 255, 140))
+			Remotes.Announce:FireClient(player, "quest", "QUEST DONE!  +$" .. Util.short(q.reward), Color3.fromRGB(120, 255, 140))
 			newQuest(data)
 		end
 	end
 	Remotes.ShotResult:FireClient(player, {
-		id = a.id, killed = true, head = head, coins = coins, golden = a.golden, combo = hand.combo,
-		dist = math.floor(dist), name = a.def.name, rarity = a.def.rarity,
+		id = a.id, killed = true, head = head, coins = coins, mutation = a.mutation, combo = hand.combo, dist = math.floor(dist),
+		name = a.def.name, rarity = a.def.rarity, kept = kept, sold = sold, income = worth * boost(data), isNew = isNew,
 	})
 	publish(player)
-	if a.golden or a.def.rarity == "Mythic" then
+	if a.mutation == "Ruby" or a.mutation == "Diamond" or a.mutation == "Rainbow" or a.def.rarity == "Mythic" or a.def.rarity == "Secret" then
+		local m = Config.MutationById[a.mutation]
 		Remotes.Announce:FireAllClients("rare",
-			player.DisplayName .. " dunked on a " .. (if a.golden then "GOLDEN " else "") .. a.def.name .. "!",
-			if a.golden then Color3.fromRGB(255, 215, 70) else Config.RarityColors[a.def.rarity])
+			player.DisplayName .. " got a " .. (if m then string.upper(m.id) .. " " else "") .. a.def.name .. "!",
+			if m then m.color else Config.RarityColors[a.def.rarity])
 	end
 end
 
@@ -213,7 +287,8 @@ local function land(player: Player, a: DinoService.Dino, ball: Config.Ball, head
 				reward(helper, a, helper == player and head, 0, math.max(0.25, dealt / a.def.hp))
 			end
 		end
-		Remotes.Announce:FireAllClients("boss", "MEGA REX GOT DUNKED ON!", Color3.fromRGB(255, 215, 70))
+		workspace:SetAttribute("LuckUntil", workspace:GetServerTimeNow() + Config.LuckTime)
+		Remotes.Announce:FireAllClients("boss", "MEGA REX DOWN!  5x LUCK FOR EVERYONE!", Color3.fromRGB(255, 215, 70))
 	else
 		reward(player, a, head, dist, 1)
 	end
@@ -318,22 +393,86 @@ Remotes.Shop.OnServerEvent:Connect(function(player: Player, ballId: any)
 	giveTool(player)
 end)
 
+Remotes.Chest.OnServerEvent:Connect(function(player: Player)
+	local data = PlayerData.get(player)
+	local now = workspace:GetServerTimeNow()
+	if not data or now < data.chestAt then
+		return
+	end
+	local prize = math.floor(100 + perSecond(data) * Config.ChestSeconds)
+	data.chestAt = now + Config.ChestEvery
+	data.coins += prize
+	Remotes.Announce:FireClient(player, "quest", "FREE CHEST!  +$" .. Util.short(prize), Color3.fromRGB(255, 215, 70))
+	publish(player)
+end)
+
+Remotes.Rebirth.OnServerEvent:Connect(function(player: Player)
+	local data = PlayerData.get(player)
+	if not data or data.coins < Config.rebirthCost(data.rebirths) then
+		return
+	end
+	data.rebirths += 1
+	data.coins = 0
+	data.pets = {}
+	data.ball = "Street"
+	data.owned = { Street = true }
+	newQuest(data)
+	refill(player)
+	publish(player)
+	giveTool(player)
+	Remotes.Announce:FireAllClients("rare", player.DisplayName .. " REBIRTHED!  x" .. boost(data) .. " money", Color3.fromRGB(200, 130, 255))
+end)
+
 -- ------------------------------------------------------------------ go!
 local obstacles = MapBuilder.build()
 DinoService.start(obstacles)
 PlayerData.start()
+Plots.start()
 
 Players.PlayerAdded:Connect(onJoin)
 Players.PlayerRemoving:Connect(function(player)
 	PlayerData.release(player)
+	Plots.release(player)
 	hands[player] = nil
 end)
 for _, player in Players:GetPlayers() do
 	task.spawn(onJoin, player)
 end
 
+-- pay day, every second
+task.spawn(function()
+	local tick = 0
+	while true do
+		task.wait(1)
+		tick += 1
+		local rows: { { name: string, income: number, dunks: number } } = {}
+		for _, player in Players:GetPlayers() do
+			local data = PlayerData.get(player)
+			if data then
+				local income = perSecond(data)
+				data.coins += income
+				publishCoins(player, data)
+				table.insert(rows, { name = player.DisplayName, income = income, dunks = data.dunks })
+			end
+		end
+		local list = MapBuilder.board
+		if list and tick % 5 == 1 then
+			table.sort(rows, function(x: any, y: any)
+				return x.income > y.income
+			end)
+			local lines = {}
+			for i = 1, 6 do
+				local row = rows[i]
+				lines[i] = if row then string.format("%d. %s   $%s/s   %d dunks", i, row.name, Util.short(row.income), row.dunks) else " "
+			end
+			list.Text = table.concat(lines, "\n")
+		end
+	end
+end)
+
 task.spawn(function()
 	while true do
+		workspace:SetAttribute("BossAt", workspace:GetServerTimeNow() + Config.BossEvery)
 		task.wait(Config.BossEvery)
 		if #Players:GetPlayers() > 0 and not DinoService.boss() then
 			Remotes.Announce:FireAllClients("boss", "!! MEGA REX IS COMING !!", Color3.fromRGB(255, 90, 80))

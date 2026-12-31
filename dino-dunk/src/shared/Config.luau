@@ -15,23 +15,23 @@ Config.Balls = {
 	{ id = "Street", name = "Street Ball", blurb = "Old, scuffed, reliable", price = 0,
 		damage = 1, mag = 5, throwTime = 1.1, reloadTime = 1.8, zoom = 24,
 		body = rgb(240, 125, 45), accent = rgb(60, 36, 30), tracer = rgb(255, 160, 80), trail = { rgb(255, 190, 120) }, sparks = 6 },
-	{ id = "Candy", name = "Bubblegum Bouncer", blurb = "Sweet stars and sprinkles", price = 400,
-		damage = 1, mag = 7, throwTime = 0.85, reloadTime = 1.7, zoom = 22,
+	{ id = "Candy", name = "Bubblegum Bouncer", blurb = "Sweet stars and sprinkles", price = 500,
+		damage = 2, mag = 7, throwTime = 0.85, reloadTime = 1.7, zoom = 22,
 		body = rgb(255, 115, 185), accent = rgb(110, 215, 255), tracer = rgb(255, 140, 215), trail = { rgb(255, 140, 215), rgb(130, 225, 255), rgb(255, 240, 110) }, sparks = 10 },
-	{ id = "Frost", name = "Frostbite", blurb = "Glowing core, real icicles", price = 1500,
-		damage = 2, mag = 6, throwTime = 0.95, reloadTime = 1.7, zoom = 19,
+	{ id = "Frost", name = "Frostbite", blurb = "Glowing core, real icicles", price = 4000,
+		damage = 4, mag = 6, throwTime = 0.95, reloadTime = 1.7, zoom = 19,
 		body = rgb(200, 240, 255), accent = rgb(60, 170, 255), tracer = rgb(130, 235, 255), trail = { rgb(255, 255, 255), rgb(130, 235, 255) }, sparks = 14 },
-	{ id = "Magma", name = "Magma Slam", blurb = "Wears its own flames", price = 4000,
-		damage = 3, mag = 6, throwTime = 0.9, reloadTime = 1.6, zoom = 16,
+	{ id = "Magma", name = "Magma Slam", blurb = "Wears its own flames", price = 25000,
+		damage = 7, mag = 6, throwTime = 0.9, reloadTime = 1.6, zoom = 16,
 		body = rgb(52, 42, 46), accent = rgb(255, 95, 30), tracer = rgb(255, 130, 40), trail = { rgb(255, 70, 30), rgb(255, 150, 40), rgb(255, 235, 100) }, sparks = 20 },
-	{ id = "Galaxy", name = "Galaxy Orb", blurb = "A whole planet with moons", price = 10000,
-		damage = 4, mag = 7, throwTime = 0.8, reloadTime = 1.5, zoom = 14,
+	{ id = "Galaxy", name = "Galaxy Orb", blurb = "A whole planet with moons", price = 120000,
+		damage = 12, mag = 7, throwTime = 0.8, reloadTime = 1.5, zoom = 14,
 		body = rgb(48, 26, 105), accent = rgb(255, 120, 225), tracer = rgb(200, 120, 255), trail = { rgb(255, 120, 225), rgb(130, 120, 255), rgb(255, 255, 255) }, sparks = 28 },
-	{ id = "Cyber", name = "Cyber Gyro", blurb = "Hologram rings from 3025", price = 25000,
-		damage = 5, mag = 8, throwTime = 0.7, reloadTime = 1.4, zoom = 12,
+	{ id = "Cyber", name = "Cyber Gyro", blurb = "Hologram rings from 3025", price = 600000,
+		damage = 20, mag = 8, throwTime = 0.7, reloadTime = 1.4, zoom = 12,
 		body = rgb(38, 40, 58), accent = rgb(0, 240, 255), tracer = rgb(255, 50, 210), trail = { rgb(0, 240, 255), rgb(255, 50, 210) }, sparks = 36 },
-	{ id = "King", name = "The Rex King", blurb = "Crown, wings, halo. Bow down", price = 60000,
-		damage = 8, mag = 10, throwTime = 0.6, reloadTime = 1.2, zoom = 10,
+	{ id = "King", name = "The Rex King", blurb = "Crown, wings, halo. Bow down", price = 3000000,
+		damage = 35, mag = 10, throwTime = 0.6, reloadTime = 1.2, zoom = 10,
 		body = rgb(255, 200, 45), accent = rgb(150, 70, 255), tracer = rgb(255, 225, 90),
 		trail = { rgb(255, 90, 90), rgb(255, 170, 60), rgb(255, 235, 90), rgb(100, 225, 120), rgb(90, 180, 255), rgb(190, 110, 255) }, sparks = 50 },
 } :: { Ball }
@@ -47,15 +47,68 @@ Config.RarityColors = {
 	Rare = rgb(80, 170, 255),
 	Epic = rgb(200, 100, 255),
 	Mythic = rgb(255, 90, 160),
+	Secret = rgb(120, 255, 235),
 	Boss = rgb(255, 70, 60),
 } :: { [string]: Color3 }
 
-Config.DinoCount = 24
-Config.GoldenChance = 0.05
-Config.GoldenMultiplier = 5
+-- Rare versions of any dino. They earn much more in your pen.
+export type Mutation = { id: string, mult: number, chance: number, color: Color3 }
+Config.Mutations = {
+	{ id = "Rainbow", mult = 10, chance = 0.004, color = rgb(255, 120, 220) },
+	{ id = "Diamond", mult = 5, chance = 0.012, color = rgb(120, 235, 255) },
+	{ id = "Ruby", mult = 3, chance = 0.03, color = rgb(255, 50, 85) },
+	{ id = "Golden", mult = 2, chance = 0.06, color = rgb(255, 205, 50) },
+	{ id = "Silver", mult = 1.5, chance = 0.1, color = rgb(215, 225, 240) },
+} :: { Mutation }
+Config.MutationById = {} :: { [string]: Mutation }
+for _, m in Config.Mutations do
+	Config.MutationById[m.id] = m
+end
+
+-- The canyon: eight zones in a row. Further away = rarer dinos, tougher dinos, more money.
+export type Zone = { name: string, floor: Color3, floor2: Color3, wall: Color3, theme: string }
+Config.Zones = {
+	{ name = "ROOKIE GRASS", floor = rgb(96, 205, 72), floor2 = rgb(112, 220, 84), wall = rgb(96, 205, 72), theme = "grass" },
+	{ name = "LIME MEADOW", floor = rgb(168, 220, 62), floor2 = rgb(182, 232, 78), wall = rgb(140, 212, 66), theme = "meadow" },
+	{ name = "SUNNY DUNES", floor = rgb(250, 206, 74), floor2 = rgb(255, 218, 98), wall = rgb(214, 206, 74), theme = "desert" },
+	{ name = "TEAL SWAMP", floor = rgb(38, 178, 146), floor2 = rgb(50, 194, 160), wall = rgb(52, 176, 116), theme = "swamp" },
+	{ name = "BONE CANYON", floor = rgb(238, 142, 82), floor2 = rgb(246, 158, 98), wall = rgb(214, 140, 84), theme = "bones" },
+	{ name = "FROZEN COURT", floor = rgb(150, 218, 250), floor2 = rgb(172, 230, 255), wall = rgb(206, 238, 255), theme = "ice" },
+	{ name = "LAVA LEAGUE", floor = rgb(92, 58, 66), floor2 = rgb(106, 68, 74), wall = rgb(128, 72, 72), theme = "lava" },
+	{ name = "COSMIC FINALS", floor = rgb(82, 52, 170), floor2 = rgb(98, 64, 190), wall = rgb(120, 80, 214), theme = "cosmic" },
+} :: { Zone }
+Config.ZoneLength = 80
+Config.LaneHalf = 48 -- half the width of the canyon floor
+Config.LaneStart = 116 -- z where zone 1 begins, the canyon runs towards -z
+Config.PerZone = 4 -- dinos alive in each zone
+Config.BossZone = 3
+
+-- Returns the near z, the far z and the floor height of a zone.
+function Config.zone(i: number): (number, number, number)
+	local near = Config.LaneStart - (i - 1) * Config.ZoneLength
+	return near, near - Config.ZoneLength, (i - 1) * 2.2
+end
+
+-- Pens
+Config.PenSlots = 10
+Config.Plots = 6
+Config.PlotSize = Vector3.new(40, 0, 62)
+Config.SellSeconds = 40 -- a dino that doesn't fit is sold for this many seconds of its income
+Config.DunkSeconds = 6 -- dunking pays this many seconds of income right away
+Config.ChestEvery = 240
+Config.ChestSeconds = 90
+Config.LuckTime = 75 -- seconds of 5x luck for everyone after the boss goes down
+Config.LuckPower = 5
+Config.RebirthCost = 1000000 -- each one costs 4x more
+Config.RebirthBonus = 0.5
+
+function Config.rebirthCost(done: number): number
+	return Config.RebirthCost * 4 ^ done
+end
+
 Config.HeadshotDamage = 2 -- damage multiplier
 Config.HeadshotBonus = 1.5 -- coin multiplier
-Config.LongShotStuds = 260 -- shots further than this pay LongShotBonus
+Config.LongShotStuds = 330 -- shots further than this pay LongShotBonus
 Config.LongShotBonus = 1.25
 Config.ComboWindow = 9 -- seconds between dunks to keep the combo alive
 Config.ComboStep = 0.1 -- +10% coins for each combo step...
@@ -66,14 +119,14 @@ Config.PlayerScareRadius = 26 -- walking this close spooks dinos
 Config.BossEvery = 150 -- seconds between boss visits
 Config.BossStay = 100 -- seconds before the boss gets bored
 
-Config.QuestRewardBase = 60
+Config.QuestSeconds = 25 -- quest pay per dino, in seconds of its income
 
--- Where dinos live (the valley) and where players stand.
-Config.Field = { minX = -210, maxX = 210, minZ = -250, maxZ = 110 }
-Config.DeckY = 34
-Config.DeckZ = 205
+-- The plaza where players stand, pens at the back and the throw line at the front.
+Config.DeckY = 18
+Config.LineZ = 128
+Config.PlazaHalf = 134
+Config.PlazaBack = 300
 
--- These ship inside the Roblox client. Swap in any rbxassetid:// you like.
 Config.BallSpeed = 330 -- studs per second
 
 -- How long a throw takes to arrive. The server waits this long before counting the hit.
@@ -81,6 +134,7 @@ function Config.flight(distance: number): number
 	return math.clamp(distance / Config.BallSpeed, 0.12, 1.5)
 end
 
+-- These ship inside the Roblox client. Swap in any rbxassetid:// you like.
 Config.Sounds = {
 	throw = { "rbxasset://sounds/swoosh.wav", 0.7, 1.3 },
 	dribble = { "rbxasset://sounds/collide.wav", 0.35, 0.8 },

@@ -11,7 +11,9 @@
         "Shop": { "$className": "RemoteEvent" },
         "ShotResult": { "$className": "RemoteEvent" },
         "ShotFX": { "$className": "RemoteEvent" },
-        "Announce": { "$className": "RemoteEvent" }
+        "Announce": { "$className": "RemoteEvent" },
+        "Rebirth": { "$className": "RemoteEvent" },
+        "Chest": { "$className": "RemoteEvent" }
       }
     },
     "ServerScriptService": {
@@ -32,7 +34,8 @@
     "Workspace": {
       "$properties": { "StreamingEnabled": false },
       "Map": { "$className": "Folder" },
-      "Dinos": { "$className": "Folder" }
+      "Dinos": { "$className": "Folder" },
+      "Pets": { "$className": "Folder" }
     },
     "Lighting": {
       "$properties": {

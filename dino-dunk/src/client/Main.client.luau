@@ -5,6 +5,7 @@ if not game:IsLoaded() then
 end
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
@@ -31,6 +32,7 @@ local focus = 0
 local swayPrev = Vector2.zero
 local lastScan = 0
 local wasFalling = false
+local overhead = false
 
 type BallCam = {
 	throw: Effects.Throw, view: any, hitAt: number?, saved: CFrame, side: number, lastCenter: Vector3, camPos: Vector3, dir: Vector3,
@@ -106,7 +108,47 @@ local function endBallCam()
 	Hud.cinema(false)
 end
 
+-- Third person shows off your pen. Throwing always jumps back to first person.
+local function setOverhead(on: boolean)
+	if on == overhead or ballCam then
+		return
+	end
+	overhead = on
+	Hud.overhead = on
+	wantFocus = false
+	if on then
+		player.CameraMaxZoomDistance = 70
+		player.CameraMode = Enum.CameraMode.Classic
+		player.CameraMinZoomDistance = 26
+	else
+		player.CameraMinZoomDistance = 0.5
+		player.CameraMode = Enum.CameraMode.LockFirstPerson
+	end
+	local tool = player.Character and player.Character:FindFirstChild("DinoDunk")
+	if tool then
+		for _, d in tool:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.LocalTransparencyModifier = if on then 0 else 1
+			end
+		end
+	end
+	Sound.play("whoosh")
+end
+
+local function openChest()
+	if (player:GetAttribute("ChestAt") :: number? or 0) > workspace:GetServerTimeNow() then
+		Hud.banner("The chest is still filling up!", Color3.fromRGB(255, 190, 90))
+	else
+		Remotes.Chest:FireServer()
+	end
+end
+
 local function throwBall()
+	if overhead then
+		setOverhead(false)
+		readyAt = math.max(readyAt, os.clock() + 0.35)
+		return
+	end
 	if ballCam then
 		if ballCam.hitAt then
 			endBallCam() -- click to skip
@@ -153,7 +195,7 @@ local function throwBall()
 	if view then
 		local hp = view.inst:GetAttribute("HP") :: number
 		local kill = hp <= ball.damage * (if info.head then Config.HeadshotDamage else 1)
-		local special = info.head or view.golden or view.def.rarity == "Mythic" or view.def.rarity == "Boss"
+		local special = info.head or view.shiny or view.def.rarity == "Mythic" or view.def.rarity == "Secret" or view.def.rarity == "Boss"
 		cinematic = kill and special and focus > 0.8 and dist > 60 and now > nextBallCam
 		if cinematic then
 			travel = math.clamp(dist / 230, 0.9, 1.5)
@@ -228,14 +270,17 @@ local function addDino(inst: Instance)
 		Effects.puff(view.pos, 5, view.def.scale * 0.7)
 	end
 end
-dinos.ChildAdded:Connect(addDino)
-dinos.ChildRemoved:Connect(function(inst)
-	local view = views[inst.Name]
-	if view then
-		views[inst.Name] = nil
-		view:destroy()
-	end
-end)
+local pets = workspace:WaitForChild("Pets")
+for _, group in { dinos, pets } do
+	group.ChildAdded:Connect(addDino)
+	group.ChildRemoved:Connect(function(inst)
+		local view = views[inst.Name]
+		if view then
+			views[inst.Name] = nil
+			view:destroy()
+		end
+	end)
+end
 
 -- ------------------------------------------------------------------ remotes
 Remotes.ShotResult.OnClientEvent:Connect(function(r: any)
@@ -254,18 +299,24 @@ Remotes.ShotResult.OnClientEvent:Connect(function(r: any)
 			return
 		end
 		Hud.hitmarker(Color3.fromRGB(255, 80, 70), true)
-		Hud.feed("+" .. Util.commas(r.coins), 40, Color3.fromRGB(255, 215, 70))
+		Hud.feed("+$" .. Util.short(r.coins), 40, Color3.fromRGB(255, 215, 70))
 		local extras = {}
 		if r.head then
 			table.insert(extras, "SLAM DUNK")
 		end
-		if r.golden then
-			table.insert(extras, "GOLDEN x" .. Config.GoldenMultiplier)
-		end
 		if r.dist > Config.LongShotStuds then
 			table.insert(extras, "3-POINTER")
 		end
-		Hud.feed(r.name .. (if #extras > 0 then "  -  " .. table.concat(extras, " + ") else ""), 24, Config.RarityColors[r.rarity])
+		local mutation = Config.MutationById[r.mutation]
+		Hud.feed((if mutation then string.upper(r.mutation) .. " " else "") .. r.name .. (if #extras > 0 then "  -  " .. table.concat(extras, " + ") else ""), 24, if mutation then mutation.color else Config.RarityColors[r.rarity])
+		if r.isNew then
+			Hud.banner("NEW DINO:  " .. r.name .. "!", Config.RarityColors[r.rarity])
+		end
+		if r.kept then
+			Hud.feed("Joined your pen!  $" .. Util.short(r.income) .. "/s", 20, Color3.fromRGB(130, 255, 140))
+		elseif r.sold > 0 then
+			Hud.feed("Pen full, sold for $" .. Util.short(r.sold), 20, Color3.fromRGB(255, 225, 130))
+		end
 		Hud.combo(r.combo)
 	end)
 end)
@@ -299,7 +350,11 @@ Hud.build({
 	reload = function()
 		reload()
 	end,
+	view = function()
+		setOverhead(not overhead)
+	end,
 	focusToggle = function()
+		setOverhead(false)
 		wantFocus = not wantFocus
 	end,
 })
@@ -316,7 +371,15 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 	if key == Enum.KeyCode.B or key == Enum.KeyCode.ButtonY then
 		if not ballCam then
-			Hud.toggleShop()
+			Hud.toggle("shop")
+		end
+	elseif key == Enum.KeyCode.N or key == Enum.KeyCode.DPadLeft then
+		if not ballCam then
+			Hud.toggle("index")
+		end
+	elseif key == Enum.KeyCode.G or key == Enum.KeyCode.DPadRight then
+		if not ballCam then
+			Hud.toggle("rebirth")
 		end
 	elseif key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.ButtonL3 then
 		holdBreath = true
@@ -325,7 +388,13 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif kind == Enum.UserInputType.MouseButton1 or key == Enum.KeyCode.ButtonR2 then
 		throwBall()
 	elseif kind == Enum.UserInputType.MouseButton2 or key == Enum.KeyCode.ButtonL2 then
-		wantFocus = true
+		if not overhead then -- right-drag turns the camera up there
+			wantFocus = true
+		end
+	elseif key == Enum.KeyCode.V or key == Enum.KeyCode.DPadDown then
+		setOverhead(not overhead)
+	elseif key == Enum.KeyCode.C then
+		openChest()
 	elseif key == Enum.KeyCode.R or key == Enum.KeyCode.ButtonX then
 		reload()
 	elseif key == Enum.KeyCode.F or key == Enum.KeyCode.DPadUp then
@@ -338,6 +407,16 @@ UserInputService.InputEnded:Connect(function(input)
 		wantFocus = false
 	elseif key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.ButtonL3 then
 		holdBreath = false
+	end
+end)
+
+-- walk up to a stall and press the prompt
+ProximityPromptService.PromptTriggered:Connect(function(prompt)
+	local opens = prompt:GetAttribute("Opens")
+	if opens == "chest" then
+		openChest()
+	elseif opens and not ballCam then
+		Hud.toggle(opens :: string, true)
 	end
 end)
 
@@ -381,6 +460,15 @@ RunService:BindToRenderStep("DinoDunkCamera", Enum.RenderPriority.Camera.Value +
 	if cam then
 		stepBallCam(cam, dt, now)
 		camera.CFrame *= shakeCF
+		Viewmodel.setHidden(true)
+		Hud.step(dt, 0)
+		return
+	end
+
+	if overhead then
+		camera.FieldOfView = BASE_FOV
+		UserInputService.MouseDeltaSensitivity = 1
+		swayPrev = Vector2.zero
 		Viewmodel.setHidden(true)
 		Hud.step(dt, 0)
 		return
@@ -438,7 +526,7 @@ local function onCharacter(character: Model)
 		end
 		local function each(d: Instance)
 			if d:IsA("BasePart") then
-				d.LocalTransparencyModifier = 1
+				d.LocalTransparencyModifier = if overhead then 0 else 1
 			end
 		end
 		for _, d in tool:GetDescendants() do
@@ -472,7 +560,9 @@ task.spawn(function()
 end)
 
 Ambient.start()
-for _, inst in dinos:GetChildren() do
-	addDino(inst)
+for _, group in { dinos, pets } do
+	for _, inst in group:GetChildren() do
+		addDino(inst)
+	end
 end
 equip()

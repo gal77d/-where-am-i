@@ -2,7 +2,6 @@
 -- Spawns dinos and decides what they do. Dinos have no parts on the server: each one is a
 -- Configuration in workspace.Dinos with attributes, and every client draws and animates it.
 local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
@@ -13,7 +12,7 @@ local MapBuilder = require(script.Parent.MapBuilder)
 local DinoService = {}
 
 export type Dino = {
-	id: string, inst: Configuration, species: string, def: Dinos.Species, golden: boolean,
+	id: string, inst: Configuration, species: string, def: Dinos.Species, mutation: string,
 	hp: number, nextAt: number, state: string, dead: boolean, leaveAt: number?,
 	damage: { [Player]: number },
 }
@@ -41,16 +40,20 @@ local function clearPath(a: Vector3, b: Vector3, pad: number): boolean
 	return true
 end
 
+local function flightHeight(ground: number): number
+	return ground + rng:NextNumber(14, 26)
+end
+
 local function randomSpot(def: Dinos.Species): Vector3
-	local f = Config.Field
-	local y = if def.fly then rng:NextNumber(24, 52) else 0
+	local near, far, ground = Config.zone(def.zone)
+	local wide = Config.LaneHalf - 7
 	for _ = 1, 30 do
-		local p = Vector3.new(rng:NextNumber(f.minX, f.maxX), y, rng:NextNumber(f.minZ, f.maxZ))
+		local p = Vector3.new(rng:NextNumber(-wide, wide), if def.fly then flightHeight(ground) else ground, rng:NextNumber(far + 8, near - 8))
 		if def.fly or clearPath(p, p, 4) then
 			return p
 		end
 	end
-	return Vector3.new(0, y, 0)
+	return Vector3.new(0, ground, (near + far) / 2)
 end
 
 local function setState(a: Dino, state: string, duration: number)
@@ -76,7 +79,8 @@ end
 
 local function wander(a: Dino, run: boolean, awayFrom: Vector3?)
 	local def = a.def
-	local f = Config.Field
+	local near, far, ground = Config.zone(def.zone)
+	local wide = Config.LaneHalf - 7
 	local pos = Motion.position(a.inst, DinoService.now())
 	for _ = 1, 14 do
 		local angle = rng:NextNumber(0, math.pi * 2)
@@ -84,11 +88,11 @@ local function wander(a: Dino, run: boolean, awayFrom: Vector3?)
 			local d = pos - awayFrom
 			angle = math.atan2(d.Z, d.X) + rng:NextNumber(-1.1, 1.1)
 		end
-		local dist = if run then rng:NextNumber(55, 100) elseif def.fly then rng:NextNumber(60, 160) else rng:NextNumber(14, 50)
-		local y = if def.fly then rng:NextNumber(24, 52) else 0
+		local dist = if run then rng:NextNumber(35, 70) elseif def.fly then rng:NextNumber(40, 90) else rng:NextNumber(14, 45)
+		local y = if def.fly then flightHeight(ground) else ground
 		local target = Vector3.new(
-			math.clamp(pos.X + math.cos(angle) * dist, f.minX, f.maxX), y,
-			math.clamp(pos.Z + math.sin(angle) * dist, f.minZ, f.maxZ))
+			math.clamp(pos.X + math.cos(angle) * dist, -wide, wide), y,
+			math.clamp(pos.Z + math.sin(angle) * dist, far + 8, near - 8))
 		if (target - pos).Magnitude > 8 and (def.fly or def.rarity == "Boss" or clearPath(pos, target, 2.5)) then
 			moveTo(a, target, if run then def.run else def.walk, if run then "Run" else "Move")
 			return
@@ -136,24 +140,35 @@ local function think(a: Dino)
 	end
 end
 
-function DinoService.spawn(species: string): Dino
+-- Rolls a rare version. Everyone's luck is multiplied during lucky time.
+local function rollMutation(): string
+	local luck = if (workspace:GetAttribute("LuckUntil") :: number? or 0) > DinoService.now() then Config.LuckPower else 1
+	for _, m in Config.Mutations do
+		if rng:NextNumber() < m.chance * luck then
+			return m.id
+		end
+	end
+	return ""
+end
+
+function DinoService.spawn(species: string, forced: string?): Dino
 	local def = Dinos.Species[species]
 	local boss = def.rarity == "Boss"
-	local pos = if boss then Vector3.new(0, 0, -120) else randomSpot(def)
-	local golden = not boss and rng:NextNumber() < Config.GoldenChance
+	local pos = randomSpot(def)
+	local mutation = forced or if boss then "" else rollMutation()
 	local id = HttpService:GenerateGUID(false)
 	local inst = Instance.new("Configuration")
 	inst.Name = id
 	local now = DinoService.now()
 	inst:SetAttribute("Species", species)
-	inst:SetAttribute("Golden", golden)
+	inst:SetAttribute("Mutation", mutation)
 	inst:SetAttribute("HP", def.hp)
 	inst:SetAttribute("MaxHP", def.hp)
 	inst:SetAttribute("SpawnAt", now)
 	inst:SetAttribute("Yaw", rng:NextNumber(0, math.pi * 2))
 	Motion.set(inst, pos, pos, now, 0)
 	local a: Dino = {
-		id = id, inst = inst, species = species, def = def, golden = golden, hp = def.hp,
+		id = id, inst = inst, species = species, def = def, mutation = mutation, hp = def.hp,
 		nextAt = now, state = "Idle", dead = false, damage = {},
 		leaveAt = if boss then now + Config.BossStay else nil,
 	}
@@ -163,19 +178,25 @@ function DinoService.spawn(species: string): Dino
 	return a
 end
 
-local function randomSpecies(): string
+local function randomSpecies(zone: number): string
 	local total = 0
 	for _, def in Dinos.Species do
-		total += def.weight
-	end
-	local roll = rng:NextNumber(0, total)
-	for id, def in Dinos.Species do
-		roll -= def.weight
-		if roll <= 0 and def.weight > 0 then
-			return id
+		if def.zone == zone then
+			total += def.weight
 		end
 	end
-	return "Compy"
+	local roll = rng:NextNumber(0, total)
+	local last = "Compy"
+	for id, def in Dinos.Species do
+		if def.zone == zone and def.weight > 0 then
+			last = id
+			roll -= def.weight
+			if roll <= 0 then
+				break
+			end
+		end
+	end
+	return last
 end
 
 function DinoService.scare(a: Dino, from: Vector3)
@@ -230,14 +251,16 @@ end
 
 function DinoService.start(mapObstacles: { MapBuilder.Obstacle })
 	obstacles = mapObstacles
-	for _ = 1, Config.DinoCount do
-		DinoService.spawn(randomSpecies())
+	for zone in Config.Zones do
+		for _ = 1, Config.PerZone do
+			DinoService.spawn(randomSpecies(zone))
+		end
 	end
 	task.spawn(function()
 		while true do
 			task.wait(0.15)
 			local now = DinoService.now()
-			local count = 0
+			local count = table.create(#Config.Zones, 0)
 			for _, a in DinoService.dinos do
 				if a.leaveAt and now > a.leaveAt then
 					a.inst:SetAttribute("State", "Leave")
@@ -245,21 +268,17 @@ function DinoService.start(mapObstacles: { MapBuilder.Obstacle })
 					continue
 				end
 				if a.def.rarity ~= "Boss" then
-					count += 1
+					count[a.def.zone] += 1
 				end
 				if now >= a.nextAt then
 					think(a)
 				end
 			end
-			for _, player in Players:GetPlayers() do
-				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if root then
-					DinoService.scareNear(root.Position, Config.PlayerScareRadius)
-				end
-			end
 			-- refill gradually so new dinos keep popping in
-			if count < Config.DinoCount and rng:NextNumber() < 0.2 then
-				DinoService.spawn(randomSpecies())
+			for zone, alive in count do
+				if alive < Config.PerZone and rng:NextNumber() < 0.09 then
+					DinoService.spawn(randomSpecies(zone))
+				end
 			end
 		end
 	end)

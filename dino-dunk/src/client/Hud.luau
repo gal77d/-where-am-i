@@ -1,5 +1,6 @@
 --!strict
--- All 2D UI, built in code: coins, quest, ammo, combo, crosshair, focus hoop, boss bar, banners, shop.
+-- All 2D UI, built in code: coins, quest, ammo, combo, crosshair, focus hoop, boss bar,
+-- banners, the dino hotbar, timers and the shop / index / rebirth windows.
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -18,7 +19,9 @@ local rgb = Color3.fromRGB
 local INK, WHITE, GOLD = rgb(38, 34, 52), rgb(255, 255, 255), rgb(255, 210, 60)
 local Back, Out, In = Enum.EasingStyle.Back, Enum.EasingDirection.Out, Enum.EasingDirection.In
 
-Hud.shopOpen = false
+Hud.shopOpen = false -- true while any window is open
+Hud.overhead = false
+local openWindow: string? = nil
 Hud.onShopToggle = nil :: ((boolean) -> ())?
 
 local gui: ScreenGui
@@ -26,6 +29,7 @@ local overlay: ScreenGui
 local ui: any = {}
 local shownCoins = 0
 local comboEnd, comboLen = 0, 1
+local nextTimers = 0
 
 local function make(class: string, props: { [string]: any }, parent: Instance?): any
 	local inst = Instance.new(class) :: any
@@ -142,16 +146,48 @@ local function buildCrosshair()
 	ui.barBottom = make("Frame", { BackgroundColor3 = rgb(0, 0, 0), BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.fromScale(1, 0) }, overlay)
 end
 
-local function buildShop()
+-- A little 3D picture of a dino. Black silhouette when it hasn't been found yet.
+local function portrait(parent: Instance, species: string, mutation: string, unknown: boolean, z: number): any
+	local view = make("ViewportFrame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Ambient = rgb(200, 200, 215), LightColor = WHITE, LightDirection = Vector3.new(1, -1.5, 0.8), ZIndex = z }, nil)
+	local rig = Dinos.rig(species)
+	local cframes: { CFrame } = {}
+	Rig.solve(rig, CFrame.Angles(0, math.pi + 0.6, 0), {}, Vector3.one, cframes)
+	for i, block in rig.blocks do
+		if block.tag ~= "dead" and block.tag ~= "ball" then
+			local p = Rig.makePart(block)
+			if unknown then
+				p.Color, p.Material = rgb(24, 20, 36), Enum.Material.SmoothPlastic
+			elseif block.tag == nil then
+				p.Color, p.Material = Dinos.paint(block, mutation, i, 0)
+			end
+			p.CFrame = cframes[i]
+			p.Parent = view
+		end
+	end
+	local reach = math.max(rig.height * 1.12, Dinos.radius(species) * 1.55)
+	local mid = Vector3.new(0, rig.height * 0.5, 0)
+	local cam = make("Camera", { FieldOfView = 30, CFrame = CFrame.lookAt(mid + Vector3.new(0, 0.12, 1).Unit * reach * 1.95, mid) }, view)
+	view.CurrentCamera = cam
+	view.Parent = parent
+	return view
+end
+
+local function window(name: string, title: string, w: number, h: number, color: Color3): any
 	local shade = make("TextButton", { AutoButtonColor = false, Text = "", BackgroundColor3 = rgb(20, 15, 35), BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, Modal = true, ZIndex = 20 }, gui)
-	local panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(1194, 460), BackgroundColor3 = rgb(92, 190, 255), ZIndex = 21 }, shade)
+	local panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(w, h), BackgroundColor3 = color, ZIndex = 21 }, shade)
 	round(panel, 26)
 	outline(panel, 6)
-	ui.shopScale = make("UIScale", { Scale = 0 }, panel)
-	text(panel, "BALL SHOP", 48, WHITE, { Position = UDim2.fromOffset(0, 12), Size = UDim2.new(1, 0, 0, 56), ZIndex = 22 })
+	local scale = make("UIScale", { Scale = 0 }, panel)
+	text(panel, title, 48, WHITE, { Position = UDim2.fromOffset(0, 12), Size = UDim2.new(1, 0, 0, 56), ZIndex = 22 })
 	button(panel, "X", rgb(255, 85, 85), { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -20, 0, 20), Size = UDim2.fromOffset(54, 54), ZIndex = 23 }, function()
-		Hud.toggleShop(false)
+		Hud.toggle(name, false)
 	end)
+	ui.windows[name] = { shade = shade, scale = scale, width = w, height = h }
+	return panel
+end
+
+local function buildShop()
+	local panel = window("shop", "BALL SHOP", 1194, 460, rgb(92, 190, 255))
 	ui.cards = {}
 	for i, ball in Config.Balls do
 		local card = make("Frame", { Position = UDim2.fromOffset(21 + (i - 1) * CARD_STEP, CARD_TOP), Size = UDim2.fromOffset(156, 352), BackgroundColor3 = rgb(250, 247, 255), ZIndex = 22 }, panel)
@@ -172,7 +208,7 @@ local function buildShop()
 		end
 		text(card, ball.name, 17, WHITE, { Position = UDim2.fromOffset(0, 130), Size = UDim2.new(1, 0, 0, 26), ZIndex = 23 })
 		make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, Text = ball.blurb, TextSize = 12, TextWrapped = true, TextColor3 = rgb(110, 100, 130), Position = UDim2.fromOffset(8, 155), Size = UDim2.new(1, -16, 0, 30), ZIndex = 23 }, card)
-		for j, stat in { { "Power", ball.damage / 8 }, { "Speed", 0.6 / ball.throwTime }, { "Aim", 10 / ball.zoom }, { "Balls", ball.mag / 10 } } do
+		for j, stat in { { "Power", math.sqrt(ball.damage / 35) }, { "Speed", 0.6 / ball.throwTime }, { "Aim", 10 / ball.zoom }, { "Balls", ball.mag / 10 } } do
 			local y = 189 + (j - 1) * 25
 			make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, Text = stat[1], TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = INK, Position = UDim2.fromOffset(12, y), Size = UDim2.fromOffset(56, 20), ZIndex = 23 }, card)
 			local back = make("Frame", { Position = UDim2.fromOffset(66, y + 4), Size = UDim2.fromOffset(78, 12), BackgroundColor3 = rgb(215, 210, 230), ZIndex = 23 }, card)
@@ -190,7 +226,67 @@ local function buildShop()
 		end)
 		ui.cards[ball.id] = { card = card, buy = buy, camera = viewCamera, rig = rig, parts = parts, pose = {}, cframes = {} }
 	end
-	ui.shop = shade
+end
+
+local function buildIndex()
+	local panel = window("index", "DINO INDEX", 1010, 600, rgb(120, 110, 255))
+	ui.found = text(panel, "", 22, GOLD, { Position = UDim2.fromOffset(0, 64), Size = UDim2.new(1, 0, 0, 26), ZIndex = 22 })
+	ui.indexList = make("ScrollingFrame", { Position = UDim2.fromOffset(18, 98), Size = UDim2.new(1, -36, 1, -116), BackgroundColor3 = rgb(84, 74, 200), BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 10, ZIndex = 22 }, panel)
+	round(ui.indexList, 18)
+	ui.indexCards = {}
+end
+
+local function buildRebirth()
+	local panel = window("rebirth", "REBIRTH", 600, 380, rgb(178, 100, 255))
+	ui.rebirthText = text(panel, "", 25, WHITE, { Position = UDim2.fromOffset(30, 82), Size = UDim2.new(1, -60, 0, 170), TextWrapped = true, ZIndex = 22 })
+	ui.rebirthButton = button(panel, "", rgb(100, 215, 90), { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -28), Size = UDim2.fromOffset(340, 72), TextSize = 30, ZIndex = 23 }, function()
+		if (player:GetAttribute("Coins") :: number or 0) < Config.rebirthCost(player:GetAttribute("Rebirths") :: number or 0) then
+			Hud.banner("Not enough coins to rebirth yet!", rgb(255, 120, 110))
+			return
+		end
+		(ReplicatedStorage :: any).Remotes.Rebirth:FireServer()
+		Hud.toggle("rebirth", false)
+	end)
+end
+
+-- Big square button: emoji icon, name underneath, key in the corner.
+local function iconButton(parent: Instance, icon: string, name: string, key: string, color: Color3, pos: UDim2, onClick: () -> ()): any
+	local b = button(parent, "", color, { Position = pos, Size = UDim2.fromOffset(88, 88) }, onClick)
+	local shine = make("Frame", { Position = UDim2.fromOffset(6, 5), Size = UDim2.new(1, -12, 0.45, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 0.75 }, b)
+	round(shine, 11)
+	make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, Text = icon, TextSize = 46, TextColor3 = WHITE, Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 0, 56), ZIndex = 2 }, b)
+	text(b, name, 21, WHITE, { Position = UDim2.new(0, 0, 1, -29), Size = UDim2.new(1, 0, 0, 26), ZIndex = 3 })
+	if not UserInputService.TouchEnabled then
+		local tag = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -5, 0, 5), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = INK, ZIndex = 4 }, b)
+		round(tag, 8)
+		text(tag, key, 17, WHITE, { ZIndex = 5 })
+	end
+	return b
+end
+
+local function buildHotbar(full: Instance)
+	-- your ten best dinos and what they earn
+	local n = Config.PenSlots
+	local bar = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -12), Size = UDim2.fromOffset(n * 72 - 6, 82) }, full)
+	ui.slots = {}
+	for i = 1, n do
+		local slot = make("Frame", { Position = UDim2.fromOffset((i - 1) * 72, 0), Size = UDim2.fromOffset(66, 82), BackgroundColor3 = INK, BackgroundTransparency = 0.35 }, bar)
+		round(slot, 12)
+		local edge = make("UIStroke", { Thickness = 3, Color = rgb(70, 64, 92) }, slot)
+		local pic = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(2, 14), Size = UDim2.new(1, -4, 0, 54) }, slot)
+		local pay = text(slot, "", 15, rgb(130, 255, 140), { Position = UDim2.fromOffset(-6, 0), Size = UDim2.new(1, 12, 0, 17), ZIndex = 4 })
+		local kind = text(slot, "", 14, WHITE, { Position = UDim2.new(0, -6, 1, -17), Size = UDim2.new(1, 12, 0, 16), ZIndex = 4 })
+		ui.slots[i] = { slot = slot, edge = edge, pic = pic, pay = pay, kind = kind, key = "" }
+	end
+end
+
+local function buildTimers(full: Instance)
+	local touch = UserInputService.TouchEnabled
+	local box = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, if touch then 0 else 1), Position = if touch then UDim2.new(1, -18, 0, 116) else UDim2.new(1, -18, 1, -14), Size = UDim2.fromOffset(330, 104) }, full)
+	ui.timers = {}
+	for i, row in { { "luck", rgb(120, 255, 130), 28 }, { "chest", rgb(255, 190, 70), 23 }, { "boss", rgb(255, 120, 110), 23 } } :: { { any } } do
+		ui.timers[row[1]] = text(box, "", row[3], row[2], { Position = UDim2.fromOffset(0, ({ 0, 38, 70 })[i]), Size = UDim2.new(1, 0, 0, 32), TextXAlignment = Enum.TextXAlignment.Right })
+	end
 end
 
 function Hud.build(actions: { [string]: (boolean?) -> () })
@@ -200,42 +296,56 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 	local full = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
 	ui.full = full
 
-	-- coins
-	local coins = make("Frame", { Position = UDim2.fromOffset(18, 14), Size = UDim2.fromOffset(190, 52), BackgroundColor3 = INK, BackgroundTransparency = 0.15 }, full)
-	round(coins, 26)
-	local coin = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 27, 0.5, 0), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = GOLD }, coins)
-	round(coin, 18)
+	-- money and throwing power, bottom left
+	local coins = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -14), Size = UDim2.fromOffset(300, 50), BackgroundTransparency = 1 }, full)
+	local coin = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 24, 0.5, 0), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = GOLD }, coins)
+	round(coin, 20)
 	outline(coin, 3, rgb(200, 140, 20))
+	text(coin, "$", 26, WHITE, {})
 	ui.coinIcon = coin
-	ui.coins = text(coins, "0", 30, GOLD, { Position = UDim2.fromOffset(54, 0), Size = UDim2.new(1, -62, 1, 0), TextXAlignment = Enum.TextXAlignment.Left })
+	ui.coins = text(coins, "0", 38, rgb(110, 240, 110), { Position = UDim2.fromOffset(54, 0), Size = UDim2.new(1, -54, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, RichText = true })
 	ui.coinBox = coins
+	local power = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -66), Size = UDim2.fromOffset(300, 46), BackgroundTransparency = 1 }, full)
+	make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.FredokaOne, Text = "🏀", TextSize = 34, TextColor3 = WHITE, Size = UDim2.fromOffset(48, 46) }, power)
+	ui.power = text(power, "", 30, rgb(255, 110, 90), { Position = UDim2.fromOffset(54, 0), Size = UDim2.new(1, -54, 1, 0), TextXAlignment = Enum.TextXAlignment.Left })
 
 	-- quest
-	local quest = make("Frame", { Position = UDim2.fromOffset(18, 78), Size = UDim2.fromOffset(250, 62), BackgroundColor3 = INK, BackgroundTransparency = 0.15 }, full)
+	local quest = make("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18, 0, 14), Size = UDim2.fromOffset(290, 84), BackgroundColor3 = rgb(150, 70, 255) }, full)
 	round(quest, 16)
+	outline(quest, 4)
 	ui.quest = quest
-	ui.questText = text(quest, "", 18, WHITE, { Position = UDim2.fromOffset(14, 6), Size = UDim2.new(1, -28, 0, 24), TextXAlignment = Enum.TextXAlignment.Left })
-	local qback = make("Frame", { Position = UDim2.new(0, 14, 1, -24), Size = UDim2.new(1, -28, 0, 13), BackgroundColor3 = rgb(80, 72, 100) }, quest)
+	text(quest, "QUEST", 22, GOLD, { Position = UDim2.fromOffset(14, 4), Size = UDim2.new(1, -28, 0, 26), TextXAlignment = Enum.TextXAlignment.Left })
+	ui.questPay = text(quest, "", 20, rgb(130, 255, 140), { Position = UDim2.fromOffset(14, 4), Size = UDim2.new(1, -28, 0, 26), TextXAlignment = Enum.TextXAlignment.Right })
+	ui.questText = text(quest, "", 18, WHITE, { Position = UDim2.fromOffset(14, 31), Size = UDim2.new(1, -28, 0, 24), TextXAlignment = Enum.TextXAlignment.Left })
+	local qback = make("Frame", { Position = UDim2.new(0, 14, 1, -24), Size = UDim2.new(1, -28, 0, 14), BackgroundColor3 = INK }, quest)
 	round(qback, 7)
 	ui.questFill = make("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = rgb(110, 230, 110) }, qback)
 	round(ui.questFill, 7)
 
-	ui.shopButton = button(full, if UserInputService.TouchEnabled then "SHOP" else "SHOP [B]", rgb(255, 150, 60), { Position = UDim2.fromOffset(18, 154), Size = UDim2.fromOffset(130, 46) }, function()
-		Hud.toggleShop()
+	-- chunky side buttons
+	iconButton(full, "🛒", "Shop", "B", rgb(255, 95, 85), UDim2.new(0, 18, 0.5, -170), function()
+		Hud.toggle("shop")
 	end)
+	iconButton(full, "📖", "Index", "N", rgb(75, 150, 255), UDim2.new(0, 18, 0.5, -66), function()
+		Hud.toggle("index")
+	end)
+	iconButton(full, "👑", "Rebirth", "G", rgb(100, 215, 90), UDim2.new(1, -106, 0.5, -170), function()
+		Hud.toggle("rebirth")
+	end)
+	iconButton(full, "🎥", "View", "V", rgb(255, 165, 50), UDim2.new(1, -106, 0.5, -66), function()
+		actions.view()
+	end)
+	buildHotbar(full)
+	buildTimers(full)
 
 	-- ammo
-	local ammo = make("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -18), Size = UDim2.fromOffset(280, 74), BackgroundTransparency = 1 }, full)
-	if UserInputService.TouchEnabled then
-		ammo.AnchorPoint = Vector2.new(0.5, 1)
-		ammo.Position = UDim2.new(0.5, 0, 1, -10)
-	end
-	ui.ballName = text(ammo, "", 24, WHITE, { Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Right })
-	ui.ammoIcons = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 34), Size = UDim2.new(1, 0, 0, 38) }, ammo)
-	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, ui.ammoIcons)
+	local ammo = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -104), Size = UDim2.fromOffset(400, 58), BackgroundTransparency = 1 }, full)
+	ui.ballName = text(ammo, "", 20, WHITE, { Size = UDim2.new(1, 0, 0, 24) })
+	ui.ammoIcons = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 29), Size = UDim2.new(1, 0, 0, 28) }, ammo)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, ui.ammoIcons)
 
 	-- combo
-	local combo = make("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -30, 0.4, 0), Size = UDim2.fromOffset(210, 90), BackgroundTransparency = 1, Rotation = 5, Visible = false }, full)
+	local combo = make("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -140, 0.4, 0), Size = UDim2.fromOffset(210, 90), BackgroundTransparency = 1, Rotation = 5, Visible = false }, full)
 	ui.combo = combo
 	ui.comboText = text(combo, "", 40, GOLD, { Size = UDim2.new(1, 0, 0, 60) })
 	local cback = make("Frame", { Position = UDim2.new(0.1, 0, 0, 66), Size = UDim2.new(0.8, 0, 0, 12), BackgroundColor3 = INK }, combo)
@@ -252,7 +362,8 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 	round(ui.bossFill, 12)
 	text(boss, "MEGA REX", 22, WHITE, { ZIndex = 3 })
 
-	ui.feed = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.fromOffset(500, 150) }, full)
+	ui.windows = {}
+	ui.feed = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.57), Size = UDim2.fromOffset(600, 150) }, full)
 	make("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, ui.feed)
 	ui.banners = make("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.fromOffset(900, 200) }, gui)
 	make("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, ui.banners)
@@ -260,6 +371,8 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 	buildFocus()
 	buildCrosshair()
 	buildShop()
+	buildIndex()
+	buildRebirth()
 
 	if UserInputService.TouchEnabled then
 		local function touch(label: string, color: Color3, x: number, y: number, size: number, name: string)
@@ -274,12 +387,12 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 				end
 			end)
 		end
-		touch("THROW", rgb(255, 85, 85), -190, -80, 96, "fire")
-		touch("AIM", rgb(90, 180, 255), -80, -200, 82, "focusToggle")
-		touch("GRAB", rgb(255, 180, 60), -180, -190, 68, "reload")
+		touch("THROW", rgb(255, 85, 85), -230, -150, 96, "fire")
+		touch("AIM", rgb(90, 180, 255), -130, -240, 82, "focusToggle")
+		touch("GRAB", rgb(255, 180, 60), -235, -255, 68, "reload")
 	else
-		local hint = text(full, "Click: throw    Right-click: aim    Shift: steady    R: grab balls    F: finger spin", 18, WHITE,
-			{ AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -14), Size = UDim2.fromOffset(700, 24), TextXAlignment = Enum.TextXAlignment.Left })
+		local hint = text(full, "Click: throw    Right-click: aim    Shift: steady    R: grab balls    F: finger spin    C: chest", 17, WHITE,
+			{ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -168), Size = UDim2.fromOffset(900, 24) })
 		task.delay(25, function()
 			tween(hint, 1, { TextTransparency = 1 })
 			tween(hint:FindFirstChildOfClass("UIStroke"), 1, { Transparency = 1 })
@@ -299,6 +412,14 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 	fit()
 	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 
+	for _, attr in { "Pets", "Boost" } do
+		player:GetAttributeChangedSignal(attr):Connect(Hud.refreshPets)
+	end
+	player:GetAttributeChangedSignal("Index"):Connect(function()
+		if openWindow == "index" then
+			Hud.refreshIndex()
+		end
+	end)
 	for _, attr in { "Coins", "Owned", "Ball" } do
 		player:GetAttributeChangedSignal(attr):Connect(Hud.refreshShop)
 	end
@@ -307,6 +428,7 @@ function Hud.build(actions: { [string]: (boolean?) -> () })
 	end
 	Hud.refreshShop()
 	Hud.refreshQuest()
+	Hud.refreshPets()
 	Hud.title()
 end
 
@@ -332,6 +454,13 @@ end
 function Hud.refreshShop()
 	local coins = player:GetAttribute("Coins") :: number or 0
 	local owned = "," .. (player:GetAttribute("Owned") :: string or "") .. ","
+	local current = Config.BallById[player:GetAttribute("Ball") :: string? or "Street"] or Config.Balls[1]
+	ui.power.Text = "Power " .. current.damage
+	local cost = Config.rebirthCost(player:GetAttribute("Rebirths") :: number? or 0)
+	local now, step = player:GetAttribute("Boost") :: number? or 1, Config.RebirthBonus
+	ui.rebirthText.Text = string.format("Start over with 0 coins, no dinos and the Street Ball, but earn more FOREVER!\n\nMoney boost: x%.1f  >  x%.1f", now, now + step)
+	ui.rebirthButton.Text = "REBIRTH  $" .. Util.short(cost)
+	ui.rebirthButton.BackgroundColor3 = if coins >= cost then rgb(100, 215, 90) else rgb(150, 145, 170)
 	for _, ball in Config.Balls do
 		local c = ui.cards[ball.id]
 		if player:GetAttribute("Ball") == ball.id then
@@ -339,7 +468,7 @@ function Hud.refreshShop()
 		elseif string.find(owned, "," .. ball.id .. ",", 1, true) then
 			c.buy.Text, c.buy.BackgroundColor3 = "EQUIP", rgb(90, 180, 255)
 		else
-			c.buy.Text = Util.commas(ball.price)
+			c.buy.Text = "$" .. Util.short(ball.price)
 			c.buy.BackgroundColor3 = if coins >= ball.price then rgb(100, 215, 90) else rgb(235, 110, 110)
 		end
 	end
@@ -352,20 +481,118 @@ function Hud.refreshQuest()
 	end
 	local goal, progress = player:GetAttribute("QuestGoal") :: number or 1, player:GetAttribute("QuestProgress") :: number or 0
 	ui.questText.Text = string.format("Dunk on %s  %d/%d", Dinos.Species[species].name, progress, goal)
+	ui.questPay.Text = "$" .. Util.short(player:GetAttribute("QuestReward") :: number? or 0)
 	tween(ui.questFill, 0.4, { Size = UDim2.fromScale(progress / goal, 1) }, Back)
 	punch(ui.quest, 1.12)
 end
 
-function Hud.toggleShop(open: boolean?)
-	local value = if open == nil then not Hud.shopOpen else open
-	if value == Hud.shopOpen then
+function Hud.refreshPets()
+	local pets = {}
+	local power = player:GetAttribute("Boost") :: number? or 1
+	for entry in string.gmatch(player:GetAttribute("Pets") :: string? or "", "[^,]+") do
+		local species, mutation = string.match(entry, "^(%w+):(%w*)$")
+		local def = species and Dinos.Species[species]
+		if def then
+			local m = Config.MutationById[mutation :: string]
+			table.insert(pets, { key = entry, species = species :: string, mutation = mutation :: string, def = def, m = m, income = def.income * (if m then m.mult else 1) * power })
+		end
+	end
+	table.sort(pets, function(a: any, b: any)
+		return a.income > b.income
+	end)
+	for i, s in ui.slots do
+		local pet = pets[i]
+		local key = if pet then pet.key else ""
+		if s.key ~= key then
+			s.key = key
+			s.pic:ClearAllChildren()
+			if pet then
+				portrait(s.pic, pet.species, pet.mutation, false, 3)
+				punch(s.slot, 1.25)
+			end
+		end
+		s.pay.Text = if pet then "$" .. Util.short(pet.income) .. "/s" else ""
+		s.kind.Text = if pet and pet.m then string.upper(pet.mutation) else ""
+		if pet then
+			local color = if pet.m then pet.m.color else Config.RarityColors[pet.def.rarity]
+			s.kind.TextColor3 = color
+			s.edge.Color = color
+			s.slot.BackgroundColor3 = color:Lerp(INK, 0.55)
+		else
+			s.edge.Color = rgb(70, 64, 92)
+			s.slot.BackgroundColor3 = INK
+		end
+	end
+end
+
+-- Cards are only built the first time you look, and redrawn when you find something new.
+function Hud.refreshIndex()
+	local found = "," .. (player:GetAttribute("Index") :: string? or "") .. ","
+	local list: { any } = {}
+	for id, def in Dinos.Species do
+		if def.rarity ~= "Boss" then
+			table.insert(list, { id = id, def = def })
+		end
+	end
+	table.sort(list, function(a: any, b: any)
+		return a.def.income < b.def.income
+	end)
+	local have = 0
+	for i, entry in list do
+		local known = string.find(found, "," .. entry.id .. ",", 1, true) ~= nil
+		if known then
+			have += 1
+		end
+		local old = ui.indexCards[entry.id]
+		if not old or old.known ~= known then
+			if old then
+				old.card:Destroy()
+			end
+			local color = Config.RarityColors[entry.def.rarity]
+			local card = make("Frame", { Position = UDim2.fromOffset(14 + ((i - 1) % 6) * 157, 14 + ((i - 1) // 6) * 176), Size = UDim2.fromOffset(146, 164), BackgroundColor3 = if known then color:Lerp(rgb(60, 50, 110), 0.45) else rgb(58, 50, 104), ZIndex = 23 }, ui.indexList)
+			round(card, 14)
+			outline(card, 3)
+			local pic = make("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(6, 4), Size = UDim2.new(1, -12, 0, 100), ZIndex = 23 }, card)
+			portrait(pic, entry.id, "", not known, 24)
+			text(card, if known then entry.def.name else "???", 16, WHITE, { Position = UDim2.fromOffset(2, 104), Size = UDim2.new(1, -4, 0, 20), ZIndex = 25 })
+			text(card, "Zone " .. entry.def.zone .. "  " .. entry.def.rarity, 13, color, { Position = UDim2.fromOffset(2, 123), Size = UDim2.new(1, -4, 0, 18), ZIndex = 25 })
+			text(card, "$" .. Util.short(entry.def.income) .. "/s", 16, rgb(130, 255, 140), { Position = UDim2.fromOffset(2, 140), Size = UDim2.new(1, -4, 0, 20), ZIndex = 25 })
+			ui.indexCards[entry.id] = { card = card, known = known }
+		end
+	end
+	ui.found.Text = string.format("Found %d / %d", have, #list)
+	ui.indexList.CanvasSize = UDim2.fromOffset(0, 14 + math.ceil(#list / 6) * 176)
+end
+
+local function setWindow(name: string, value: boolean)
+	local w = ui.windows[name]
+	if value then
+		w.shade.Visible = true
+		tween(w.shade, 0.25, { BackgroundTransparency = 0.45 })
+		local view = workspace.CurrentCamera.ViewportSize
+		tween(w.scale, 0.4, { Scale = math.min(1.1, view.X / (w.width + 60), view.Y / (w.height + 60)) }, Back)
+	else
+		tween(w.shade, 0.2, { BackgroundTransparency = 1 })
+		tween(w.scale, 0.22, { Scale = 0 }, Back, In)
+		task.delay(0.24, function()
+			if openWindow ~= name then
+				w.shade.Visible = false
+			end
+		end)
+	end
+end
+
+function Hud.toggle(name: string, open: boolean?)
+	local value = if open == nil then openWindow ~= name else open
+	if value == (openWindow == name) then
 		return
 	end
+	if openWindow and openWindow ~= name then
+		setWindow(openWindow :: string, false)
+	end
+	openWindow = if value then name else nil
 	Hud.shopOpen = value
-	if value then
-		ui.shop.Visible = true
-		tween(ui.shop, 0.25, { BackgroundTransparency = 0.45 })
-		tween(ui.shopScale, 0.4, { Scale = math.min(ui.fit or 1, 1.1, workspace.CurrentCamera.ViewportSize.X / 1250) }, Back)
+	if value and name == "shop" then
 		-- cards hop in one after another
 		for i, ball in Config.Balls do
 			local card = ui.cards[ball.id].card
@@ -375,19 +602,18 @@ function Hud.toggleShop(open: boolean?)
 				tween(card, 0.45, { Position = home }, Back)
 			end)
 		end
-	else
-		tween(ui.shop, 0.2, { BackgroundTransparency = 1 })
-		tween(ui.shopScale, 0.22, { Scale = 0 }, Back, In)
-		task.delay(0.24, function()
-			if not Hud.shopOpen then
-				ui.shop.Visible = false
-			end
-		end)
+	elseif value and name == "index" then
+		Hud.refreshIndex()
 	end
+	setWindow(name, value)
 	Sound.play("whoosh")
 	if Hud.onShopToggle then
 		Hud.onShopToggle(value)
 	end
+end
+
+function Hud.toggleShop(open: boolean?)
+	Hud.toggle("shop", open)
 end
 
 function Hud.setAmmo(ammo: number, ball: Config.Ball, reloading: boolean)
@@ -503,7 +729,7 @@ function Hud.step(dt: number, focus: number)
 	if math.floor(shownCoins + 0.5) ~= coins then
 		local gap = coins - shownCoins
 		shownCoins = if math.abs(gap) < 1 then coins else shownCoins + gap * Util.damp(7, dt)
-		ui.coins.Text = Util.commas(shownCoins + 0.5)
+		ui.coins.Text = "$" .. Util.short(shownCoins + 0.5)
 		ui.coinIcon.Size = UDim2.fromOffset(36 * math.abs(math.cos(os.clock() * 14)) + 2, 36) -- coin spin!
 	else
 		ui.coinIcon.Size = UDim2.fromOffset(36, 36)
@@ -516,7 +742,18 @@ function Hud.step(dt: number, focus: number)
 			ui.combo.Visible = false
 		end
 	end
-	if Hud.shopOpen then
+	local clock = workspace:GetServerTimeNow()
+	if clock > nextTimers then
+		nextTimers = clock + 0.25
+		local luck = (workspace:GetAttribute("LuckUntil") :: number? or 0) - clock
+		local chest = (player:GetAttribute("ChestAt") :: number? or 0) - clock
+		local boss = (workspace:GetAttribute("BossAt") :: number? or clock) - clock
+		local income = player:GetAttribute("Income") :: number? or 0
+		ui.timers.luck.Text = if luck > 0 then "🍀 5X LUCK " .. Util.clock(luck) else "+$" .. Util.short(income) .. "/s"
+		ui.timers.chest.Text = if chest > 0 then "🎁 CHEST IN " .. Util.clock(chest) else (if UserInputService.TouchEnabled then "🎁 CHEST READY!" else "🎁 CHEST READY! [C]")
+		ui.timers.boss.Text = if ui.boss.Visible then "🦖 MEGA REX IS HERE!" else "🦖 MEGA REX IN " .. Util.clock(boss)
+	end
+	if openWindow == "shop" then
 		local t = os.clock()
 		for i, ball in Config.Balls do
 			local c = ui.cards[ball.id]
@@ -532,7 +769,7 @@ function Hud.step(dt: number, focus: number)
 	local focused = focus > 0.5 and not ui.cinema
 	ui.focus.Visible = focused
 	ui.focusScale.Scale = 1 + (1 - focus) * 1.8
-	ui.crosshair.Visible = not focused and not ui.cinema and not Hud.shopOpen
+	ui.crosshair.Visible = not focused and not ui.cinema and not Hud.shopOpen and not Hud.overhead
 end
 
 return Hud

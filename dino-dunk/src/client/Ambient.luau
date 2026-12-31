@@ -13,6 +13,7 @@ local flies: { any } = {}
 local parts: { BasePart } = {}
 local cframes: { CFrame } = {}
 local folder = Instance.new("Folder")
+local frame = 0
 
 local function each(tag: string, fn: (BasePart) -> ())
 	for _, inst in CollectionService:GetTagged(tag) do
@@ -53,7 +54,7 @@ function Ambient.start()
 		table.insert(blades, { part = p, hub = hub, rel = hub:ToObjectSpace(p.CFrame) })
 	end)
 	for _ = 1, 14 do
-		local group = { x = math.random(-450, 450), y = math.random(130, 190), z = math.random(-420, 260), speed = math.random(4, 9), seed = math.random() * 9 }
+		local group = { x = math.random(-450, 450), y = math.random(135, 200), z = math.random(-700, 300), speed = math.random(4, 9), seed = math.random() * 9 }
 		for j = 1, math.random(3, 5) do
 			local s = math.random(24, 48)
 			table.insert(clouds, { part = block(Vector3.new(s, s * 0.4, s * 0.7), Color3.fromRGB(255, 255, 255)),
@@ -64,7 +65,7 @@ function Ambient.start()
 	for i = 1, 12 do
 		local c = colors[i % 4 + 1]
 		table.insert(flies, {
-			home = Vector3.new(math.random(-60, 60), if i <= 5 then 38 else 4, if i <= 5 then math.random(178, 225) else math.random(80, 160)),
+			home = Vector3.new(math.random(-60, 60), 22, math.random(135, 220)),
 			l = block(Vector3.new(0.6, 0.06, 0.55), c), r = block(Vector3.new(0.6, 0.06, 0.55), c), seed = i * 3.7,
 		})
 	end
@@ -79,7 +80,10 @@ function Ambient.step()
 	local t = os.clock()
 	table.clear(parts)
 	table.clear(cframes)
-	for _, s in swayers do
+	-- plants take turns: a third of them each frame
+	frame += 1
+	for i = frame % 3 + 1, #swayers, 3 do
+		local s = swayers[i]
 		local a = math.sin(t * 1.6 + s.seed) * s.amount + math.sin(t * 3.7 + s.seed * 2) * s.amount * 0.3
 		push(s.part, s.base * CFrame.new(a * 6, 0, 0) * CFrame.Angles(a * 0.6, 0, -a))
 	end

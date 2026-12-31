@@ -25,7 +25,6 @@ DinoView.folder = folder
 -- part -> { view, isHead }
 DinoView.partInfo = {} :: { [BasePart]: { view: any, head: boolean } }
 
-local GOLD = Color3.fromRGB(255, 200, 40)
 local WHITE = Color3.new(1, 1, 1)
 local HEAD_BONES = { Head = true, Jaw = true }
 local RAINBOW = {
@@ -42,7 +41,9 @@ function DinoView.new(inst: Instance)
 	self.id = inst.Name
 	self.def = def
 	self.rig = rig
-	self.golden = inst:GetAttribute("Golden") == true
+	self.mutation = inst:GetAttribute("Mutation") :: string or ""
+	self.pet = inst:GetAttribute("Owner") ~= nil
+	self.shiny = Config.MutationById[self.mutation]
 	self.parts = {} :: { BasePart }
 	self.cframes = {} :: { CFrame }
 	self.bones = {} :: { CFrame }
@@ -70,24 +71,83 @@ function DinoView.new(inst: Instance)
 	self.ballT = math.random() * 5
 	self.bar = nil :: any
 
+	local model = Instance.new("Model")
+	model.Name = species
+	self.model = model
 	for i, block in rig.blocks do
 		local p = Rig.makePart(block)
-		if self.golden and block.tag == nil then
-			p.Color = GOLD:Lerp(block.color, 0.22)
-			p.Material = Enum.Material.Foil
+		if block.tag == nil then
+			p.Color, p.Material = Dinos.paint(block, self.mutation, i, 0)
 		end
 		if block.tag == "ball" then
 			p.CastShadow = block.shape == Enum.PartType.Ball
 		elseif block.tag == nil then
+			-- only chunky blocks cast shadows, the small ones cost more than they add
+			local v = block.size
+			p.CastShadow = v.X * v.Y * v.Z > 0.35 * def.scale ^ 3
+			if self.pet then
+				p.Parent = model
+				self.parts[i] = p
+				continue
+			end
 			p.CanQuery = true
 			DinoView.partInfo[p] = { view = self, head = HEAD_BONES[rig.bones[block.bone].name] == true }
 		else
 			p.CastShadow = false
 		end
-		p.Parent = folder
+		p.Parent = model
 		self.parts[i] = p
 	end
+	-- cartoon outline for the special ones
+	local rare = def.rarity == "Epic" or def.rarity == "Mythic" or def.rarity == "Secret" or def.rarity == "Boss"
+	if self.shiny or rare then
+		local line = Instance.new("Highlight")
+		line.FillTransparency = 1
+		line.OutlineColor = if self.shiny then self.shiny.color:Lerp(Color3.new(0, 0, 0), 0.1) else Color3.fromRGB(25, 18, 35)
+		line.DepthMode = Enum.HighlightDepthMode.Occluded
+		line.Parent = model
+		self.outline = line
+	end
+	model.Parent = folder
+	if self.pet then
+		self:petTag()
+	end
 	return self
+end
+
+local function tagLine(board: Instance, text: string, color: Color3, y: number, h: number)
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.Text = text
+	label.TextScaled = true
+	label.TextColor3 = color
+	label.Position = UDim2.fromScale(0, y)
+	label.Size = UDim2.fromScale(1, h)
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.Color = Color3.fromRGB(38, 34, 52)
+	stroke.Parent = label
+	label.Parent = board
+end
+
+-- Name and earnings floating over a dino in a pen.
+function DinoView.petTag(self: any)
+	local board = Instance.new("BillboardGui")
+	board.Size = UDim2.fromScale(9, 3.6)
+	board.MaxDistance = 110
+	board.LightInfluence = 0
+	board.StudsOffsetWorldSpace = Vector3.new(0, self.rig.height * 0.5 + 3, 0)
+	board.ResetOnSpawn = false
+	local top = if self.shiny then 0.34 else 0.05
+	if self.shiny then
+		tagLine(board, string.upper(self.mutation), self.shiny.color, 0, 0.32)
+	end
+	tagLine(board, self.def.name, Config.RarityColors[self.def.rarity], top, 0.33)
+	tagLine(board, "$" .. Util.short(self.inst:GetAttribute("Income") :: number) .. "/s", Color3.fromRGB(120, 255, 130), top + 0.33, 0.33)
+	board.Adornee = self.parts[1]
+	board.Parent = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	self.bar = { board = board }
 end
 
 function DinoView.center(self: any): Vector3
@@ -139,7 +199,7 @@ end
 local function shadeParts(self: any, white: number)
 	for i, block in self.rig.blocks :: { Rig.Block } do
 		if block.tag == nil then
-			local base: Color3 = if self.golden then GOLD:Lerp(block.color, 0.22) else block.color :: Color3
+			local base = Dinos.paint(block, self.mutation, i, 0)
 			self.parts[i].Color = base:Lerp(WHITE, white)
 		end
 	end
@@ -210,9 +270,9 @@ local function emit(self: any, clock: number, speed: number)
 			Effects.piece(self.pos + Vector3.new(0, (4.2 - i * 0.45) * s, 0), Vector3.zero, Vector3.one * 0.6 * s, c, 0.9, { gravity = 0, neon = true, spin = Vector3.zero })
 		end
 		self.emitAt = clock + 0.12
-	elseif self.golden or self.def.rarity == "Mythic" then
+	elseif self.shiny or self.def.rarity == "Mythic" or self.def.rarity == "Secret" then
 		Effects.piece(self:center() + Random.new():NextUnitVector() * 2.5 * s, Vector3.new(0, 3, 0), Vector3.one * 0.35,
-			if self.golden then Color3.fromRGB(255, 245, 170) else RAINBOW[math.random(1, 6)], 0.7, { gravity = 0, neon = true })
+			if self.shiny and self.mutation ~= "Rainbow" then self.shiny.color:Lerp(WHITE, 0.4) else RAINBOW[math.random(1, 6)], 0.7, { gravity = 0, neon = true })
 		self.emitAt = math.min(self.emitAt, clock + 0.25)
 	end
 end
@@ -222,7 +282,7 @@ function DinoView.finish(self: any)
 	local s = self.def.scale
 	local boss = self.def.rarity == "Boss"
 	local center = self:center()
-	local colors = if self.golden then { GOLD, WHITE } else nil
+	local colors = if self.mutation == "Rainbow" then RAINBOW elseif self.shiny then { self.shiny.color, WHITE } else nil
 	Effects.confetti(center, if boss then 110 else 26, if boss then 70 else 26 + s * 6, if boss then 2.4 else 0.55 + s * 0.35, colors)
 	Effects.puff(center, 6, if boss then 5 else s)
 	Sound.play("pop", if boss then 0.5 else 1.3 / math.max(s, 0.8) + 0.3)
@@ -230,7 +290,7 @@ function DinoView.finish(self: any)
 		Effects.shake(1.2)
 	end
 	if self.mine or boss then
-		Effects.coins(center, if boss then 30 elseif self.golden then 16 else math.clamp(math.floor(self.def.coins / 12) + 4, 4, 14), function()
+		Effects.coins(center, if boss then 30 elseif self.shiny then 16 else 4 + self.def.zone, function()
 			Sound.play("coin", 1, 0.5)
 		end)
 	end
@@ -383,6 +443,14 @@ function DinoView.update(self: any, dt: number, now: number, clock: number, outP
 			self.flash = math.max(0, self.flash - dt * 5)
 			shadeParts(self, self.flash)
 		end
+		if self.mutation == "Rainbow" and self.flash <= 0 and clock > (self.nextHue or 0) then
+			self.nextHue = clock + 0.12
+			for i, block in rig.blocks do
+				if block.tag == nil then
+					self.parts[i].Color = Dinos.paint(block, "Rainbow", i, clock * 0.25)
+				end
+			end
+		end
 		root = CFrame.new(self.pos) * CFrame.Angles(0, self.yaw, self.lean)
 		emit(self, clock, speed)
 
@@ -406,16 +474,17 @@ function DinoView.update(self: any, dt: number, now: number, clock: number, outP
 	local toDino = root.Position - camera.CFrame.Position
 	local dist = toDino.Magnitude
 	self.tick = (self.tick or 0) + 1
-	if dist > 60 and not self.deadAt then
+	if self.placed and dist > 60 and not self.deadAt then
 		local halfView = math.rad(camera.FieldOfView) * 1.1 + rig.height / dist
 		if toDino.Unit:Dot(camera.CFrame.LookVector) < math.cos(math.min(halfView, math.pi)) then
 			return
 		end
-		if camera.FieldOfView > 45 and dist > 170 and def.rarity ~= "Boss" and self.tick % (if dist > 280 then 3 else 2) ~= 0 then
+		if camera.FieldOfView > 45 and dist > 170 and def.rarity ~= "Boss" and self.tick % (if dist > 400 then 5 elseif dist > 280 then 3 else 2) ~= 0 then
 			return
 		end
 	end
 
+	self.placed = true
 	Rig.solve(rig, root, self.pose, squash, self.cframes, self.bones)
 	local eye = self.newEye or 1
 	if (squash - self.lastSquash).Magnitude > 0.004 or eye ~= self.eyeOpen then
@@ -444,14 +513,15 @@ function DinoView.destroy(self: any)
 		DinoView.partInfo[p] = nil
 		p:Destroy()
 	end
+	self.model:Destroy()
 	if self.bar then
 		self.bar.board:Destroy()
 	end
 end
 
 function DinoView.label(self: any): (string, Color3)
-	local color = if self.golden then GOLD else Config.RarityColors[self.def.rarity]
-	return (if self.golden then "GOLDEN " else "") .. self.def.name, color
+	local color = if self.shiny then self.shiny.color else Config.RarityColors[self.def.rarity]
+	return (if self.shiny then string.upper(self.mutation) .. " " else "") .. self.def.name, color
 end
 
 return DinoView

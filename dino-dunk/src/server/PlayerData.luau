@@ -7,17 +7,19 @@ local PlayerData = {}
 export type Data = {
 	coins: number, dunks: number, ball: string, owned: { [string]: boolean },
 	quest: { species: string, goal: number, progress: number, reward: number }?, questsDone: number,
+	pets: { { species: string, mutation: string } }, index: { [string]: boolean }, rebirths: number, chestAt: number,
 }
 
 local store: DataStore? = nil
 pcall(function()
-	store = DataStoreService:GetDataStore("DinoDunk_v1")
+	store = DataStoreService:GetDataStore("DinoDunk_v2")
 end)
 
 local sessions: { [Player]: { data: Data, canSave: boolean } } = {}
 
 local function fresh(): Data
-	return { coins = 0, dunks = 0, ball = "Street", owned = { Street = true }, quest = nil, questsDone = 0 }
+	return { coins = 0, dunks = 0, ball = "Street", owned = { Street = true }, quest = nil, questsDone = 0,
+		pets = {}, index = {}, rebirths = 0, chestAt = 0 }
 end
 
 function PlayerData.load(player: Player): Data

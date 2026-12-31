@@ -1,21 +1,25 @@
 --!strict
--- Builds the whole blocky valley from code. Returns circles that dinos must walk around.
+-- Builds the whole blocky canyon, the plaza and the pens from code. Returns circles that dinos must walk around.
 -- "Solid" blocks throws on the server; "Decor" is the pretty stuff.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 
 local MapBuilder = {}
+export type Plot = { index: number, center: Vector3, fence: { BasePart }, title: TextLabel, income: TextLabel, face: ImageLabel }
+MapBuilder.plots = {} :: { Plot }
+MapBuilder.board = nil :: TextLabel?
 export type Obstacle = { pos: Vector3, radius: number }
 
 local rgb = Color3.fromRGB
 local v3 = Vector3.new
 local PI = math.pi
 local WOOD, DARKWOOD, PALEWOOD = rgb(176, 120, 72), rgb(120, 78, 48), rgb(214, 164, 108)
-local GRASS, GRASS2 = rgb(112, 200, 84), rgb(124, 212, 94)
+local GRASS = rgb(112, 200, 84)
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
 local CREAM, RED, GOLD = rgb(245, 235, 215), rgb(215, 70, 62), rgb(255, 205, 60)
 local NEON = Enum.Material.Neon
+local RAINBOW = { rgb(255, 90, 90), rgb(255, 170, 60), rgb(255, 235, 90), rgb(100, 225, 120), rgb(90, 180, 255), rgb(190, 110, 255) }
 local WEDGE, TUBE = Enum.PartType.Wedge, Enum.PartType.Cylinder
 local UPRIGHT = CFrame.Angles(0, 0, PI / 2) -- stands a cylinder up
 
@@ -149,30 +153,7 @@ local function mushroom(pos: Vector3, s: number, cap: Color3)
 	end
 end
 
-local function hill(rng: Random, base: Vector3, w: number, layers: number, a: number)
-	for j = 0, layers - 1 do
-		local lw = w * (1 - j * 0.15)
-		local cf = CFrame.new(base + v3(0, j * 15, 0)) * CFrame.Angles(0, a + j * 0.12, 0)
-		local snow = j == layers - 1 and layers >= 5
-		local stone = rgb(152, 118, 86):Lerp(rgb(140, 146, 168), j * 0.2)
-		part(solid, v3(lw, 12, lw), cf * CFrame.new(0, 6, 0), stone)
-		part(decor, v3(lw + 0.6, 1.6, lw + 0.6), cf * CFrame.new(0, 4.5, 0), stone:Lerp(BLACK, 0.1)) -- strata
-		local cap = if snow then rgb(250, 252, 255) else GRASS:Lerp(rgb(80, 160, 100), j * 0.16)
-		part(solid, v3(lw + 3, 3.4, lw + 3), cf * CFrame.new(0, 13.4, 0), cap)
-		for k = 0, 3 do -- grass dripping over the edge
-			local side = CFrame.Angles(0, k * PI / 2, 0) * CFrame.new(rng:NextNumber(-0.3, 0.3) * lw, 10.6, lw / 2 + 0.7)
-			part(decor, v3(lw * 0.24, 4, 1.4), cf * side, cap:Lerp(BLACK, 0.05))
-		end
-	end
-	if layers <= 4 then -- little trees on top
-		local topY = layers * 15
-		for k = -1, 1, 2 do
-			pine(rng, CFrame.new(base + v3(k * w * 0.18, topY, k * w * 0.1)), 1.1)
-		end
-	end
-end
-
--- ------------------------------------------------------------------ lookout
+-- ------------------------------------------------------------------ props
 local function lantern(pos: Vector3)
 	part(decor, v3(0.2, 1.4, 0.2), CFrame.new(pos + v3(0, 1.3, 0)), DARKWOOD)
 	part(decor, v3(1.3, 0.3, 1.3), CFrame.new(pos + v3(0, 0.75, 0)), rgb(60, 58, 70))
@@ -185,144 +166,6 @@ local function spareBall(cf: CFrame, r: number, color: Color3)
 	part(decor, Vector3.one * r * 2, cf, color, nil, Enum.PartType.Ball)
 	for _, turn in { CFrame.identity, UPRIGHT } do
 		part(decor, v3(0.09, r * 2.04, r * 2.04), cf * turn, rgb(60, 36, 30), nil, TUBE)
-	end
-end
-
-local function buildDeck()
-	local y, z = Config.DeckY, Config.DeckZ
-	for i = 0, 17 do -- planks with nails
-		local x = -42.5 + i * 5
-		part(solid, v3(4.9, 1.4, 44), CFrame.new(x, y - 0.7, z), if i % 3 == 0 then WOOD elseif i % 3 == 1 then WOOD:Lerp(DARKWOOD, 0.2) else WOOD:Lerp(PALEWOOD, 0.3))
-		for dz = -20, 20, 40 do
-			ghost(v3(0.4, 0.06, 0.4), CFrame.new(x, y + 0.01, z + dz), rgb(90, 88, 100))
-		end
-	end
-	part(solid, v3(91, 2.4, 1.4), CFrame.new(0, y - 1.6, z - 22), DARKWOOD)
-	part(solid, v3(91, 2.4, 1.4), CFrame.new(0, y - 1.6, z + 21.4), DARKWOOD)
-	-- stilts, feet and cross braces
-	for x = -40, 40, 20 do
-		for dz = -19, 19, 38 do
-			part(solid, v3(3, y - 1, 3), CFrame.new(x, (y - 1) / 2, z + dz), DARKWOOD)
-			part(solid, v3(4.6, 2.4, 4.6), CFrame.new(x, 1.2, z + dz), rgb(150, 155, 170))
-			part(decor, v3(3.4, 1, 3.4), CFrame.new(x, y * 0.6, z + dz), PALEWOOD)
-			if x < 40 then
-				for r = -1, 1, 2 do
-					part(decor, v3(27, 1.2, 0.8), CFrame.new(x + 10, y / 2, z + dz + r * 0.5) * CFrame.Angles(0, 0, r * 0.82), WOOD)
-				end
-			end
-		end
-	end
-	-- railing: low, so nobody's throw gets blocked
-	local function rail(a: Vector3, b: Vector3)
-		local mid, len = (a + b) / 2, (a - b).Magnitude
-		part(solid, v3(1, 0.5, len), CFrame.lookAt(mid + v3(0, 1.4, 0), b + v3(0, 1.4, 0)), PALEWOOD)
-		part(solid, v3(0.5, 0.4, len), CFrame.lookAt(mid + v3(0, 0.7, 0), b + v3(0, 0.7, 0)), DARKWOOD)
-		local n = math.floor(len / 8)
-		for i = 0, n do
-			local p = a:Lerp(b, i / n)
-			part(solid, v3(1.1, 1.7, 1.1), CFrame.new(p + v3(0, 0.85, 0)), DARKWOOD)
-			part(solid, v3(1.4, 0.3, 1.4), CFrame.new(p + v3(0, 1.8, 0)), RED)
-		end
-	end
-	rail(v3(-44, y, z - 21.5), v3(44, y, z - 21.5))
-	rail(v3(-44, y, z + 21.5), v3(30, y, z + 21.5))
-	rail(v3(-44, y, z - 21.5), v3(-44, y, z + 21.5))
-	rail(v3(44, y, z - 21.5), v3(44, y, z + 21.5))
-	-- ramp down the back, with treads
-	local len = 70
-	local drop = math.asin(y / len)
-	local run = len * math.cos(drop)
-	local ramp = CFrame.new(37, y / 2 - 0.6, z + 22 + run / 2) * CFrame.Angles(drop, 0, 0)
-	part(solid, v3(13, 1.2, len + 1), ramp, WOOD)
-	for i = -8, 8 do
-		ghost(v3(12, 0.25, 0.7), ramp * CFrame.new(0, 0.65, i * 4), DARKWOOD)
-	end
-	for side = -1, 1, 2 do
-		part(solid, v3(0.8, 0.6, len), ramp * CFrame.new(side * 6.4, 2.6, 0), PALEWOOD)
-		for i = -4, 4 do
-			part(solid, v3(0.8, 2.6, 0.8), ramp * CFrame.new(side * 6.4, 1.3, i * 8), DARKWOOD)
-		end
-	end
-
-	-- huts at both ends with striped tile roofs
-	for side = -1, 1, 2 do
-		local cx = side * 33
-		for dx = -8, 8, 16 do
-			for dz = 0, 14, 14 do
-				if not (side == 1 and dz == 14) then
-					part(solid, v3(1.3, 12, 1.3), CFrame.new(cx + dx, y + 6, z + dz), DARKWOOD)
-					part(solid, v3(2, 1, 2), CFrame.new(cx + dx, y + 0.5, z + dz), PALEWOOD)
-				end
-			end
-		end
-		part(solid, v3(20, 1.2, 18), CFrame.new(cx, y + 12.2, z + 7), DARKWOOD)
-		for i = 0, 4 do
-			local color = if i % 2 == 0 then RED else CREAM
-			part(solid, v3(23 - i * 4.4, 1.5, 21 - i * 3.8), CFrame.new(cx, y + 13.4 + i * 1.5, z + 7), color)
-		end
-		for i = -3, 3 do -- awning flaps
-			part(decor, v3(3, 1.8, 0.4), CFrame.new(cx + i * 3.2, y + 12.1, z - 3.2) * CFrame.Angles(0.15, 0, 0), if i % 2 == 0 then RED else CREAM)
-		end
-		lantern(v3(cx, y + 9.4, z + 2))
-		-- flag
-		part(solid, v3(14, 0.7, 0.7), CFrame.new(cx, y + 26, z + 7) * UPRIGHT, rgb(230, 230, 235), nil, TUBE)
-		part(solid, v3(1.3, 1.3, 1.3), CFrame.new(cx, y + 33.4, z + 7), GOLD)
-		for i = 0, 4 do
-			local f = ghost(v3(1.6, 4, 0.3), CFrame.new(cx + 1.1 + i * 1.6, y + 30.6, z + 7), if i % 2 == 0 then GOLD else rgb(255, 120, 60))
-			f:SetAttribute("FlagIndex", i)
-			CollectionService:AddTag(f, "Flag")
-		end
-	end
-	-- crates with frames
-	for _, c in { v3(-14, 0, 12), v3(-9, 0, 15), v3(16, 0, 14) } do
-		local cf = CFrame.new(c.X, y + 2, z + c.Z) * CFrame.Angles(0, c.X, 0)
-		part(solid, v3(3.8, 3.8, 3.8), cf, PALEWOOD)
-		for sx = -1, 1, 2 do
-			for sz = -1, 1, 2 do
-				part(decor, v3(0.7, 4.1, 0.7), cf * CFrame.new(sx * 1.75, 0, sz * 1.75), DARKWOOD)
-			end
-			part(decor, v3(4.1, 0.7, 4.1), cf * CFrame.new(0, sx * 1.72, 0), WOOD)
-			part(decor, v3(4.6, 0.5, 0.3), cf * CFrame.new(0, 0, sx * 1.85) * CFrame.Angles(0, 0, sx * 0.7), WOOD)
-		end
-	end
-	-- barrels of spare basketballs
-	for side = -1, 1, 2 do
-		local barrel = CFrame.new(side * 20, y + 1.9, z + 13)
-		part(solid, v3(3.8, 3.2, 3.2), barrel * UPRIGHT, WOOD, nil, TUBE)
-		for i = -1, 1, 2 do
-			part(decor, v3(0.35, 3.4, 3.4), barrel * CFrame.new(0, i * 1.1, 0) * UPRIGHT, rgb(90, 92, 105), nil, TUBE)
-		end
-		for i = 0, 3 do
-			local top = if i == 3 then v3(0, 3, 0) else v3(math.cos(i * 2.1) * 0.85, 2.1, math.sin(i * 2.1) * 0.85)
-			spareBall(barrel * CFrame.new(top) * CFrame.Angles(i, i * 2, 0), 0.8, if i == 1 then rgb(90, 180, 255) elseif i == 2 then rgb(255, 115, 185) else BALL)
-		end
-	end
-	-- painted court: centre circle, half line and keys
-	for i = 0, 27 do
-		local a = i / 28 * 2 * PI
-		ghost(v3(2.1, 0.06, 0.45), CFrame.new(math.cos(a) * 9, y + 0.03, z - 12 + math.sin(a) * 9) * CFrame.Angles(0, -a + PI / 2, 0), WHITE)
-	end
-	for side = -1, 1, 2 do
-		ghost(v3(15, 0.06, 0.45), CFrame.new(side * 17, y + 0.03, z - 12), WHITE)
-	end
-
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Anchored = true
-	spawn.Neutral = true
-	spawn.Duration = 0
-	spawn.Size = v3(12, 0.4, 12)
-	spawn.CFrame = CFrame.new(0, y + 0.2, z - 12)
-	spawn.Color = GOLD
-	spawn.Material = Enum.Material.SmoothPlastic
-	spawn.TopSurface = Enum.SurfaceType.Smooth
-	spawn.Parent = solid
-	-- three-toed dino footprint on the spawn
-	local foot = CFrame.new(0, y + 0.45, z - 12)
-	ghost(v3(3, 0.1, 2.8), foot * CFrame.new(0, 0, 1.6), CREAM)
-	for i = -1, 1 do
-		local toe = foot * CFrame.new(i * 1.5, 0, 0.6) * CFrame.Angles(0, -i * 0.45, 0)
-		ghost(v3(1.2, 0.1, 3.4), toe * CFrame.new(0, 0, -1.6), CREAM)
-		ghost(v3(0.6, 0.12, 0.8), toe * CFrame.new(0, 0, -3.6), rgb(120, 78, 48))
 	end
 end
 
@@ -355,30 +198,6 @@ local function buildHoop(pos: Vector3, s: number, color: Color3)
 		end
 	end
 	table.insert(obstacles, { pos = pos + v3(0, 0, -4 * s), radius = 5 * s })
-end
-
-local function buildCourt(center: Vector3)
-	local w, l = 74, 50
-	ghost(v3(w + 6, 0.12, l + 6), CFrame.new(center + v3(0, 0.03, 0)), rgb(70, 130, 220))
-	for i = 0, 9 do
-		ghost(v3(w / 10, 0.12, l), CFrame.new(center + v3((i - 4.5) * w / 10, 0.09, 0)), if i % 2 == 0 then rgb(236, 176, 108) else rgb(226, 162, 94))
-	end
-	local function line(x: number, z: number, sx: number, sz: number)
-		ghost(v3(sx, 0.12, sz), CFrame.new(center + v3(x, 0.15, z)), WHITE)
-	end
-	line(0, l / 2, w, 0.8)
-	line(0, -l / 2, w, 0.8)
-	line(w / 2, 0, 0.8, l)
-	line(-w / 2, 0, 0.8, l)
-	-- key and three-point arc under the hoop
-	ghost(v3(18, 0.12, 20), CFrame.new(center + v3(0, 0.13, -l / 2 + 10)), rgb(225, 85, 75))
-	line(-9, -l / 2 + 10, 0.7, 20)
-	line(9, -l / 2 + 10, 0.7, 20)
-	line(0, -l / 2 + 20, 18.7, 0.7)
-	for i = 0, 22 do
-		local a = i / 22 * PI
-		ghost(v3(4.2, 0.12, 0.8), CFrame.new(center + v3(math.cos(a) * 29, 0.17, -l / 2 + 4 + math.sin(a) * 29)) * CFrame.Angles(0, -a + PI / 2, 0), WHITE)
-	end
 end
 
 local function buildVolcano(rng: Random, base: Vector3)
@@ -602,66 +421,424 @@ local function buildBarn(pos: Vector3)
 	table.insert(obstacles, { pos = pos, radius = 36 })
 end
 
-local function fence(a: Vector3, b: Vector3)
-	local len = (b - a).Magnitude
-	local n = math.floor(len / 7)
-	for i = 0, n do
-		local p = a:Lerp(b, i / n)
-		part(decor, v3(0.9, 4, 0.9), CFrame.new(p + v3(0, 2, 0)), CREAM)
-		part(decor, v3(1.2, 0.4, 1.2), CFrame.new(p + v3(0, 4.1, 0)), WHITE)
+-- ------------------------------------------------------------------ signs
+-- Words on the front (-Z side) of a part.
+local function write(on: BasePart, str: string, color: Color3, pos: UDim2, size: UDim2): TextLabel
+	local gui = on:FindFirstChildOfClass("SurfaceGui")
+	if not gui then
+		gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId.Front
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 30
+		gui.LightInfluence = 0
+		gui.Parent = on
 	end
-	for _, h in { 1.5, 3 } do
-		part(decor, v3(0.45, 0.7, len), CFrame.lookAt((a + b) / 2 + v3(0, h, 0), b + v3(0, h, 0)), CREAM)
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.FredokaOne
+	label.Text = str
+	label.TextScaled = true
+	label.TextColor3 = color
+	label.TextStrokeTransparency = 0
+	label.TextStrokeColor3 = rgb(38, 34, 52)
+	label.Position = pos
+	label.Size = size
+	label.Parent = gui
+	return label
+end
+
+-- A framed wooden board on two posts. cf = centre of the board, front looks along -Z.
+local function board(cf: CFrame, w: number, h: number, color: Color3, frame: Color3): Part
+	local face = part(decor, v3(w, h, 0.6), cf, color)
+	for _, b in { { 0, h / 2, w + 1.6, 1 }, { 0, -h / 2, w + 1.6, 1 }, { w / 2, 0, 1, h }, { -w / 2, 0, 1, h } } do
+		part(decor, v3(b[3], b[4], 1.2), cf * CFrame.new(b[1], b[2], 0), frame)
+	end
+	return face
+end
+
+-- ------------------------------------------------------------------ canyon
+local function cactus(cf: CFrame, s: number)
+	local green = rgb(76, 170, 88)
+	soft(solid, v3(2, 8, 2) * s, cf * CFrame.new(0, 4 * s, 0), green, 0.3 * s)
+	for side = -1, 1, 2 do
+		local y = 4 + side * 0.7
+		part(solid, v3(2, 1.3, 1.3) * s, cf * CFrame.new(side * 1.8 * s, y * s, 0), green)
+		soft(solid, v3(1.3, 3, 1.3) * s, cf * CFrame.new(side * 2.5 * s, (y + 1.4) * s, 0), green, 0.2 * s)
+	end
+	for k = 0, 2 do
+		ghost(v3(1.2 - k * 0.3, 0.35, 1.2 - k * 0.3) * s, cf * CFrame.new(0, (8.1 + k * 0.3) * s, 0) * CFrame.Angles(0, k * 0.5, 0), if k == 0 then rgb(255, 110, 170) else rgb(255, 170, 205))
+	end
+	for i = 0, 5 do
+		ghost(v3(0.16, 0.5, 0.16) * s, cf * CFrame.Angles(0, i * PI / 3, 0) * CFrame.new(0, (2 + i) * s, -1.05 * s) * CFrame.Angles(1.2, 0, 0), CREAM)
 	end
 end
 
-local function buildPond(pond: Vector3)
-	local function disc(w: number, y: number, color: Color3, offset: Vector3?)
-		local d = part(decor, v3(0.2, w, w), CFrame.new(pond + v3(0, y, 0) + (offset or Vector3.zero)) * UPRIGHT, color, nil, TUBE)
-		d.CanCollide = false
-		d.CastShadow = false
-	end
-	disc(62, 0.06, rgb(225, 200, 130))
-	disc(58, 0.12, rgb(242, 222, 155))
-	disc(53, 0.18, rgb(95, 200, 250))
-	disc(42, 0.24, rgb(72, 180, 242), v3(1, 0, -1))
-	disc(26, 0.3, rgb(56, 160, 230), v3(2, 0, -2))
-	for i = 1, 7 do
-		local a = i * 0.95
-		local cf = CFrame.new(pond + v3(math.cos(a) * (11 + i % 3 * 4), 0.48, math.sin(a) * (11 + i % 3 * 4))) * CFrame.Angles(0, a, 0)
-		ghost(v3(0.2, 4.4, 4.4), cf * UPRIGHT, rgb(70, 175, 80), nil, TUBE)
-		if i % 2 == 0 then
-			for r = 0, 1 do
-				ghost(v3(1.7, 0.5, 1.7), cf * CFrame.new(0, 0.3 + r * 0.03, 0) * CFrame.Angles(0, r * PI / 4, 0), rgb(255, 160, 205))
-			end
-			ghost(v3(0.7, 0.8, 0.7), cf * CFrame.new(0, 0.5, 0), GOLD)
+local function ribs(cf: CFrame, s: number)
+	local bone = rgb(250, 240, 215)
+	part(solid, v3(1.2, 1.2, 15) * s, cf * CFrame.new(0, 0.7 * s, 0), bone)
+	for i = 0, 5 do
+		local r = (1 - math.abs(i - 2.5) * 0.12) * s
+		for side = -1, 1, 2 do
+			local at = cf * CFrame.new(side * 0.6 * s, 0.8 * s, (-6 + i * 2.4) * s)
+			part(decor, v3(0.7, 5 * r / s, 0.8) * s, at * CFrame.new(side * 2.4 * r, 2.2 * r, 0) * CFrame.Angles(0, 0, -side * 0.75), bone)
+			part(decor, v3(0.6, 3.6 * r / s, 0.7) * s, at * CFrame.new(side * 3.5 * r, 5.2 * r, 0) * CFrame.Angles(0, 0, side * 0.35), bone:Lerp(WHITE, 0.4))
 		end
 	end
-	for i = 0, 15 do -- reeds and shore stones
-		local a = i / 16 * PI * 2 + (i % 3) * 0.08
-		local p = pond + v3(math.cos(a) * 28, 0, math.sin(a) * 28)
-		if i % 2 == 0 then
-			for k = 0, 2 do
-				local hgt = 4 + k * 1.1
-				local r = p + v3(k * 0.7 - 0.7, 0, (k % 2) * 0.8)
-				sway(ghost(v3(0.3, hgt, 0.3), CFrame.new(r + v3(0, hgt / 2, 0)), rgb(90, 165, 75)), 0.06)
-				sway(ghost(v3(0.65, 1.5, 0.65), CFrame.new(r + v3(0, hgt, 0)), rgb(125, 78, 48)), 0.06)
+	-- skull
+	local skull = cf * CFrame.new(0, 1.6 * s, -9.4 * s)
+	soft(solid, v3(3.4, 2.8, 3) * s, skull, bone, 0.35 * s)
+	part(decor, v3(2.4, 1.4, 2.4) * s, skull * CFrame.new(0, -0.5 * s, -2.4 * s), bone:Lerp(WHITE, 0.4))
+	for side = -1, 1, 2 do
+		part(decor, v3(0.9, 0.9, 0.2) * s, skull * CFrame.new(side * 0.8 * s, 0.4 * s, -1.5 * s), rgb(70, 48, 52))
+	end
+end
+
+-- A cluster of glowing (or icy) crystals.
+local function crystals(rng: Random, cf: CFrame, s: number, colors: { Color3 }, neon: boolean)
+	for i = 0, 5 do
+		local tall = rng:NextNumber(3, 8) * s * (if i == 0 then 1.4 else 0.8)
+		local lean = CFrame.Angles(0, i * 1.05, 0) * CFrame.Angles(if i == 0 then 0.05 else 0.45, 0, 0)
+		local c = colors[i % #colors + 1]
+		part(solid, v3(1.5 * s, tall, 1.5 * s), cf * lean * CFrame.new(0, tall * 0.42, 0) * CFrame.Angles(0, 0.8, 0), c, if neon then NEON else nil)
+		part(decor, v3(0.95 * s, tall * 0.34, 0.95 * s), cf * lean * CFrame.new(0, tall * 0.98, 0) * CFrame.Angles(0, 0.8, 0), c:Lerp(WHITE, 0.45), if neon then NEON else nil)
+	end
+end
+
+local function flower(cf: CFrame, petal: Color3)
+	ghost(v3(0.25, 1.6, 0.25), cf * CFrame.new(0, 0.8, 0), rgb(75, 165, 65))
+	local top = cf * CFrame.new(0, 1.65, 0) * CFrame.Angles(0.35, 0, 0)
+	ghost(v3(1.3, 0.22, 0.5), top, petal)
+	ghost(v3(0.5, 0.22, 1.3), top, petal)
+	ghost(v3(0.5, 0.42, 0.5), top, GOLD)
+end
+
+-- One themed thing that dinos have to walk around.
+local function prop(rng: Random, theme: string, pos: Vector3)
+	local yaw = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0)
+	local s = rng:NextNumber(0.75, 1.05)
+	local dice = rng:NextNumber()
+	if theme == "grass" then
+		if dice < 0.65 then leafy(rng, yaw, s * 0.9) else rock(rng, pos, 4 * s) end
+	elseif theme == "meadow" then
+		if dice < 0.6 then mushroom(pos, s * 1.2, if dice < 0.3 then rgb(235, 65, 70) else rgb(160, 95, 230)) else leafy(rng, yaw, s * 0.8) end
+	elseif theme == "desert" then
+		if dice < 0.6 then cactus(yaw, s) else palm(rng, yaw, s) end
+	elseif theme == "swamp" then
+		if dice < 0.5 then palm(rng, yaw, s) else mushroom(pos, s, rgb(70, 150, 240)) end
+	elseif theme == "bones" then
+		if dice < 0.45 then ribs(yaw, s * 0.8) else rock(rng, pos, 5 * s) end
+	elseif theme == "ice" then
+		if dice < 0.45 then pine(rng, yaw, s * 0.9) else crystals(rng, yaw, s, { rgb(150, 230, 255), rgb(205, 245, 255), rgb(100, 195, 250) }, true) end
+	elseif theme == "lava" then
+		crystals(rng, yaw, s, { rgb(255, 110, 40), rgb(70, 50, 58), rgb(255, 170, 50) }, dice < 0.6)
+	else
+		crystals(rng, yaw, s * 1.1, { rgb(255, 110, 230), rgb(110, 220, 255), rgb(180, 120, 255) }, true)
+	end
+end
+
+local function buildZone(rng: Random, i: number)
+	local zone = Config.Zones[i]
+	local near, far, y = Config.zone(i)
+	local len, mid, half = Config.ZoneLength, (near + far) / 2, Config.LaneHalf
+	-- floor: thick slab, checkerboard on top, coloured lip where it steps up
+	part(solid, v3(half * 2 + 4, 14, len), CFrame.new(0, y - 7.06, mid), zone.floor)
+	for x = 0, 7 do
+		for z = 0, 5 do
+			if (x + z) % 2 == 0 then
+				ghost(v3(half / 4, 0.1, len / 6), CFrame.new((x - 3.5) * half / 4, y - 0.04, near - (z + 0.5) * len / 6), zone.floor2)
 			end
-		else
-			part(decor, v3(2.4, 1.6, 2), CFrame.new(p + v3(0, 0.6, 0)) * CFrame.Angles(0, i, 0), rgb(160, 165, 180))
 		end
 	end
-	-- little fishing pier
-	local pier = CFrame.new(pond) * CFrame.Angles(0, 0.5, 0) * CFrame.new(0, 0, 22)
-	for i = 0, 7 do
-		part(decor, v3(6, 0.5, 1.8), pier * CFrame.new(0, 1.6, 6 - i * 2), if i % 2 == 0 then WOOD else PALEWOOD)
+	part(decor, v3(half * 2, 1, 1.6), CFrame.new(0, y - 0.4, near - 0.6), zone.floor:Lerp(WHITE, 0.45))
+	-- basketball markings: a free-throw circle in the middle of every zone
+	for k = 0, 19 do
+		local a = k / 20 * 2 * PI
+		ghost(v3(3.6, 0.1, 0.7), CFrame.new(math.cos(a) * 11, y + 0.06, mid + math.sin(a) * 11) * CFrame.Angles(0, -a + PI / 2, 0), zone.floor:Lerp(WHITE, 0.55))
 	end
+
+	-- terraces up both sides, like a stadium made of cliffs
+	for side = -1, 1, 2 do
+		for k = 0, 5 do
+			local wide = if k == 5 then 74 else 15
+			local x = side * (half + 2 + k * 15 + wide / 2)
+			local top = y + 9 + k * 10
+			local dirt = rgb(134, 92, 66):Lerp(rgb(98, 66, 56), (k % 2) * 0.5)
+			local grass = zone.wall:Lerp(GRASS, math.clamp(k * 0.2 - 0.1, 0, 0.85))
+			part(solid, v3(wide, top + 14, len), CFrame.new(x, (top - 14) / 2 - 1, mid), dirt)
+			part(solid, v3(wide + 1.4, 2.6, len), CFrame.new(x - side * 0.7, top - 1.3, mid), grass)
+			for t = 0, 3 do
+				if t % 2 == k % 2 then
+					ghost(v3(wide + 1.2, 0.1, len / 4), CFrame.new(x - side * 0.7, top + 0.02, near - (t + 0.5) * len / 4), grass:Lerp(WHITE, 0.12))
+				end
+				-- grass dripping down the face, plus chunky dirt patches
+				part(decor, v3(1.2, rng:NextNumber(1.6, 4.4), len / 9), CFrame.new(x - side * (wide / 2 + 0.75), top - 3.4, near - rng:NextNumber(0.03, 0.97) * len), grass:Lerp(BLACK, 0.06))
+				part(decor, v3(0.5, 2.2, 3.4), CFrame.new(x - side * (wide / 2 + 0.1), top - rng:NextNumber(5, 8), near - rng:NextNumber(0.05, 0.95) * len), dirt:Lerp(if t % 2 == 0 then BLACK else WHITE, 0.16))
+			end
+			if k >= 1 then
+				for _ = 1, if k == 5 then 4 else 1 do
+					local at = v3(x + side * (if k == 5 then rng:NextNumber(-30, 26) else 1), top, near - rng:NextNumber(0.1, 0.9) * len)
+					local yaw = CFrame.new(at) * CFrame.Angles(0, rng:NextNumber(0, 6), 0)
+					local dice = rng:NextNumber()
+					if zone.theme == "ice" or dice < 0.25 then
+						pine(rng, yaw, rng:NextNumber(0.6, 0.9))
+					elseif zone.theme == "cosmic" or zone.theme == "lava" then
+						prop(rng, zone.theme, at)
+					elseif zone.theme == "desert" or dice < 0.45 then
+						palm(rng, yaw, rng:NextNumber(0.7, 1))
+					else
+						leafy(rng, yaw, rng:NextNumber(0.65, 0.95))
+					end
+				end
+			end
+		end
+		-- zone sign leaning on the cliff, facing the throw line
+		local sign = board(CFrame.new(side * (half - 9), y + 9.5, near - 3) * CFrame.Angles(0, PI - side * 0.35, 0), 17, 5.5, zone.floor:Lerp(rgb(30, 24, 50), 0.55), WOOD)
+		part(solid, v3(1, 7, 1), CFrame.new(side * (half - 9), y + 3.4, near - 3.4), DARKWOOD)
+		write(sign, zone.name, WHITE, UDim2.fromScale(0.05, 0.08), UDim2.fromScale(0.9, 0.52))
+		write(sign, "ZONE " .. i, zone.floor:Lerp(WHITE, 0.4), UDim2.fromScale(0.2, 0.6), UDim2.fromScale(0.6, 0.34))
+		table.insert(obstacles, { pos = v3(side * (half - 9), 0, near - 3), radius = 4 })
+	end
+
+	if i % 2 == 0 then
+		buildHoop(v3(if i % 4 == 0 then -24 else 24, y, far + 9), 1.25, zone.floor:Lerp(rgb(255, 60, 60), 0.35))
+	end
+	for n = 1, 5 do
+		local side = if n % 2 == 0 then 1 else -1
+		local pos = v3(side * rng:NextNumber(24, half - 6), y, near - rng:NextNumber(0.15, 0.9) * len)
+		if free(pos, 8) then
+			prop(rng, zone.theme, pos)
+			table.insert(obstacles, { pos = pos, radius = 5 })
+		end
+	end
+	if zone.theme == "swamp" then -- puddles with lily pads
+		for n = -1, 1, 2 do
+			ghost(v3(0.12, 19, 19), CFrame.new(n * 26, y + 0.05, mid + n * 14) * UPRIGHT, rgb(60, 200, 235), nil, TUBE)
+			for q = 0, 3 do
+				ghost(v3(0.16, 3, 3), CFrame.new(n * 26 + math.cos(q * 1.7) * 5, y + 0.1, mid + n * 14 + math.sin(q * 1.7) * 5) * UPRIGHT, rgb(90, 205, 95), nil, TUBE)
+			end
+		end
+	elseif zone.theme == "lava" then -- glowing cracks
+		for q = 0, 13 do
+			local cf = CFrame.new(rng:NextNumber(-42, 42), y + 0.05, near - rng:NextNumber(0.05, 0.95) * len) * CFrame.Angles(0, rng:NextNumber(0, 3), 0)
+			ghost(v3(rng:NextNumber(6, 12), 0.12, 1.3), cf, rgb(255, 120, 40), NEON)
+			ghost(v3(4, 0.14, 0.6), cf * CFrame.new(1, 0.02, 0), rgb(255, 220, 90), NEON)
+		end
+	elseif zone.theme == "cosmic" then -- star tiles
+		for q = 0, 25 do
+			ghost(v3(1.1, 0.12, 1.1), CFrame.new(rng:NextNumber(-44, 44), y + 0.05, near - rng:NextNumber(0.03, 0.97) * len) * CFrame.Angles(0, q, 0), RAINBOW[q % 6 + 1]:Lerp(WHITE, 0.4), NEON)
+		end
+	end
+	local petals = { rgb(255, 110, 130), WHITE, rgb(170, 130, 255), rgb(255, 170, 70) }
+	for n = 1, 9 do
+		local cf = CFrame.new(rng:NextNumber(-44, 44), y, near - rng:NextNumber(0.05, 0.95) * len) * CFrame.Angles(0, n, 0)
+		if zone.theme == "grass" or zone.theme == "meadow" then
+			flower(cf, petals[n % 4 + 1])
+		elseif zone.theme == "swamp" and n % 2 == 0 then
+			fern(cf, 1.3)
+		elseif n % 3 == 0 then
+			ghost(v3(1.6, 0.9, 1.2), cf * CFrame.new(0, 0.3, 0), zone.floor:Lerp(BLACK, 0.18))
+		end
+	end
+end
+
+-- ------------------------------------------------------------------ plaza
+local function prompt(on: BasePart, action: string, object: string, opens: string)
+	local p = Instance.new("ProximityPrompt")
+	p.ActionText = action
+	p.ObjectText = object
+	p.HoldDuration = 0
+	p.MaxActivationDistance = 13
+	p.RequiresLineOfSight = false
+	p:SetAttribute("Opens", opens)
+	p.Parent = on
+end
+
+-- Market stall with a striped awning. Faces -Z before turning.
+local function stall(cf: CFrame, title: string, color: Color3, opens: string)
 	for sx = -1, 1, 2 do
-		for sz = 0, 1 do
-			part(decor, v3(0.9, 3.4, 0.9), pier * CFrame.new(sx * 2.8, 1.3, 5 - sz * 12), DARKWOOD)
+		for sz = -1, 1, 2 do
+			part(solid, v3(0.9, 9, 0.9), cf * CFrame.new(sx * 6.5, 4.5, sz * 3.4), DARKWOOD)
 		end
 	end
-	table.insert(obstacles, { pos = pond, radius = 36 })
+	local counter = part(solid, v3(13.5, 3.2, 2.6), cf * CFrame.new(0, 1.6, -2.8), WOOD)
+	part(decor, v3(14.4, 0.5, 3.4), cf * CFrame.new(0, 3.4, -2.8), PALEWOOD)
+	for i = 0, 6 do
+		local c = if i % 2 == 0 then color else WHITE
+		part(decor, v3(2.2, 0.6, 9), cf * CFrame.new((i - 3) * 2.2, 9.7, -0.3) * CFrame.Angles(-0.2, 0, 0), c)
+		part(decor, v3(2.2, 1.7, 0.4), cf * CFrame.new((i - 3) * 2.2, 8, -4.75), c)
+	end
+	local sign = board(cf * CFrame.new(0, 13, -2), 15, 4, color:Lerp(rgb(30, 24, 50), 0.4), GOLD)
+	write(sign, title, WHITE, UDim2.fromScale(0.04, 0.1), UDim2.fromScale(0.92, 0.8))
+	prompt(counter, "Open", title, opens)
+end
+
+local function buildPlot(index: number, center: Vector3)
+	local w, l = Config.PlotSize.X, Config.PlotSize.Z
+	local fence: { BasePart } = {}
+	for x = 0, 4 do
+		for z = 0, 6 do
+			if (x + z) % 2 == 0 then
+				ghost(v3(w / 5, 0.1, l / 7), CFrame.new(center + v3((x - 2) * w / 5, 0.05, (z - 3) * l / 7)), rgb(104, 226, 92))
+			end
+		end
+	end
+	local function rail(a: Vector3, b: Vector3)
+		local n = math.floor((b - a).Magnitude / 6.2 + 0.5)
+		local dir = (b - a).Unit
+		local turn = CFrame.lookAt(Vector3.zero, dir)
+		for i = 0, n do
+			local at = center + a:Lerp(b, i / n)
+			table.insert(fence, part(solid, v3(1, 4, 1), CFrame.new(at + v3(0, 2, 0)), PALEWOOD))
+			part(decor, v3(1.3, 0.5, 1.3), CFrame.new(at + v3(0, 4.2, 0)), CREAM)
+		end
+		for y = 0, 1 do
+			table.insert(fence, part(solid, v3(0.45, 0.7, (b - a).Magnitude), CFrame.new(center + (a + b) / 2 + v3(0, 1.5 + y * 1.5, 0)) * turn, PALEWOOD))
+		end
+	end
+	local x, z = w / 2 - 0.6, l / 2 - 0.6
+	rail(v3(-x, 0, -z), v3(-x, 0, z))
+	rail(v3(x, 0, -z), v3(x, 0, z))
+	rail(v3(-x, 0, z), v3(x, 0, z))
+	rail(v3(-x, 0, -z), v3(-6, 0, -z))
+	rail(v3(6, 0, -z), v3(x, 0, -z))
+	-- name board beside the gate
+	local sign = board(CFrame.new(center + v3(-12.5, 7.2, -z - 0.6)), 13, 5, rgb(52, 44, 78), PALEWOOD)
+	table.insert(fence, sign)
+	for side = -1, 1, 2 do
+		part(solid, v3(0.9, 5, 0.9), CFrame.new(center + v3(-12.5 + side * 5.4, 2.4, -z - 0.5)), DARKWOOD)
+	end
+	local title = write(sign, "FREE PEN", WHITE, UDim2.fromScale(0.34, 0.1), UDim2.fromScale(0.62, 0.42))
+	local income = write(sign, "", rgb(120, 255, 130), UDim2.fromScale(0.34, 0.54), UDim2.fromScale(0.62, 0.36))
+	local face = Instance.new("ImageLabel")
+	face.BackgroundTransparency = 1
+	face.Position = UDim2.fromScale(0.04, 0.12)
+	face.Size = UDim2.fromScale(0.28, 0.76)
+	face.Image = ""
+	face.Parent = title.Parent
+	table.insert(MapBuilder.plots, { index = index, center = center, fence = fence, title = title, income = income, face = face })
+end
+
+local function buildPlaza(rng: Random)
+	local y, front, back, half = Config.DeckY, Config.LaneStart + 6, Config.PlazaBack, Config.PlazaHalf
+	local depth, mid = back - front, (back + front) / 2
+	part(solid, v3(half * 2, 44, depth), CFrame.new(0, y - 22 - 2.5, mid), rgb(122, 84, 62))
+	part(solid, v3(half * 2, 2.5, depth), CFrame.new(0, y - 1.25, mid), rgb(88, 212, 78))
+	for x = -8, 7 do
+		for z = 0, 10 do
+			if (x + z) % 2 == 0 then
+				ghost(v3(half / 8, 0.06, depth / 11), CFrame.new((x + 0.5) * half / 8, y + 0.01, front + (z + 0.5) * depth / 11), rgb(98, 222, 88))
+			end
+		end
+	end
+	for i = 0, 13 do -- grass over the front edge
+		part(decor, v3(rng:NextNumber(4, 8), rng:NextNumber(2, 6), 1.2), CFrame.new(-46 + i * 7, y - 3, front - 0.4), rgb(78, 196, 70))
+	end
+
+	-- the throw line: glowing stripe, court markings and a low curb
+	local lane = Config.LaneHalf
+	part(decor, v3(lane * 2, 0.2, 2.4), CFrame.new(0, y + 0.08, Config.LineZ - 4.6), rgb(255, 150, 40), NEON)
+	ghost(v3(lane * 2, 0.16, 12), CFrame.new(0, y + 0.03, Config.LineZ + 3), rgb(232, 170, 104))
+	for i = 0, 11 do
+		ghost(v3(0.25, 0.18, 12), CFrame.new(-44 + i * 8, y + 0.03, Config.LineZ + 3), rgb(204, 142, 80))
+	end
+	for i = 0, 23 do -- candy-striped curb, low enough to see over
+		part(solid, v3(4, 0.4, 0.8), CFrame.new(-46 + i * 4, y + 0.2, front + 0.4), if i % 2 == 0 then RED else WHITE)
+	end
+	for side = -1, 1, 2 do
+		for k = 0, 1 do -- racks of spare balls
+			local at = CFrame.new(side * (lane + 4), y, Config.LineZ + 1 + k * 7)
+			part(solid, v3(3, 1.6, 6), at * CFrame.new(0, 0.8, 0), WOOD)
+			for q = -1, 1 do
+				spareBall(at * CFrame.new(0, 2.5, q * 1.9) * CFrame.Angles(q, k, 0), 0.95, RAINBOW[(q + k * 3) % 6 + 1]:Lerp(BALL, 0.35))
+			end
+		end
+		lantern(v3(side * (lane + 4), y + 8, front + 3))
+		part(solid, v3(0.8, 10, 0.8), CFrame.new(side * (lane + 4), y + 5, front + 4.4), DARKWOOD)
+	end
+
+	-- shops either side of the line
+	stall(CFrame.new(78, y, front + 15) * CFrame.Angles(0, PI - 0.25, 0), "BALL SHOP", rgb(255, 120, 60), "shop")
+	stall(CFrame.new(-78, y, front + 15) * CFrame.Angles(0, PI + 0.25, 0), "DINO INDEX", rgb(70, 140, 255), "index")
+	stall(CFrame.new(112, y, front + 32) * CFrame.Angles(0, PI / 2 + 0.3, 0), "REBIRTH", rgb(170, 90, 255), "rebirth")
+	-- free chest
+	local chest = CFrame.new(-112, y, front + 32) * CFrame.Angles(0, PI / 2 + PI - 0.3, 0)
+	part(decor, v3(0.5, 13, 13), chest * CFrame.new(0, 0.25, 0) * UPRIGHT, GOLD, NEON, TUBE)
+	local body = part(solid, v3(7, 3.4, 4.6), chest * CFrame.new(0, 2.2, 0), WOOD)
+	part(solid, v3(7.2, 1.5, 4.8), chest * CFrame.new(0, 4.6, 0), WOOD:Lerp(DARKWOOD, 0.3))
+	part(solid, v3(7.1, 0.8, 3.4), chest * CFrame.new(0, 5.7, 0), WOOD:Lerp(DARKWOOD, 0.3))
+	for x = -1, 1 do
+		part(decor, v3(0.9, 6.3, 5), chest * CFrame.new(x * 3, 3.2, 0), GOLD, Enum.Material.Foil)
+	end
+	part(decor, v3(1.4, 1.6, 0.5), chest * CFrame.new(0, 3.9, -2.6), GOLD, NEON)
+	prompt(body, "Open", "FREE CHEST", "chest")
+	local chestSign = board(chest * CFrame.new(0, 11, 0), 12, 3.4, rgb(80, 50, 30), GOLD)
+	write(chestSign, "FREE CHEST", GOLD, UDim2.fromScale(0.05, 0.12), UDim2.fromScale(0.9, 0.76))
+
+	-- leaderboard
+	local top = board(CFrame.new(-half + 6, y + 11, front + 78) * CFrame.Angles(0, -PI / 2, 0), 26, 17, rgb(38, 32, 66), GOLD)
+	write(top, "TOP DUNKERS", GOLD, UDim2.fromScale(0.05, 0.03), UDim2.fromScale(0.9, 0.17))
+	local list = write(top, "", WHITE, UDim2.fromScale(0.06, 0.23), UDim2.fromScale(0.88, 0.72))
+	MapBuilder.board = list
+
+	-- pens in a row at the back
+	local gap = (half * 2 - 8) / Config.Plots
+	for i = 1, Config.Plots do
+		buildPlot(i, v3((i - (Config.Plots + 1) / 2) * gap, y, back - 8 - Config.PlotSize.Z / 2))
+	end
+
+	-- cliffs hugging the plaza on three sides
+	for k = 0, 2 do
+		local topY = y + 11 + k * 11
+		local dirt = rgb(134, 92, 66):Lerp(rgb(98, 66, 56), (k % 2) * 0.5)
+		local grass = GRASS:Lerp(rgb(70, 175, 70), k * 0.2)
+		local wide = if k == 2 then 60 else 16
+		local function wall(size: Vector3, at: Vector3, inward: Vector3)
+			part(solid, size, CFrame.new(at), dirt)
+			part(solid, v3(size.X, 2.6, size.Z) + v3(math.abs(inward.X), 0, math.abs(inward.Z)) * 1.4, CFrame.new(at.X + inward.X * 0.7, topY - 1.3, at.Z + inward.Z * 0.7), grass)
+			local long = math.max(size.X, size.Z)
+			local along = if size.X > size.Z then v3(1, 0, 0) else v3(0, 0, 1)
+			for n = 1, math.floor(long / 13) do
+				local face = at + inward * (wide / 2 + 0.7) + along * rng:NextNumber(-0.48, 0.48) * long
+				part(decor, v3(1.2, rng:NextNumber(2, 5), 1.2) + along * rng:NextNumber(4, 9), CFrame.new(face.X, topY - 3.6, face.Z), grass:Lerp(BLACK, 0.06))
+				if n % 2 == 0 then
+					local patch = at + inward * (wide / 2 + 0.05) + along * rng:NextNumber(-0.48, 0.48) * long
+					part(decor, v3(0.5, 2.4, 0.5) + along * 3, CFrame.new(patch.X, topY - rng:NextNumber(5, 9), patch.Z), dirt:Lerp(if n % 4 == 0 then BLACK else WHITE, 0.16))
+				end
+				if n % 2 == 1 and k > 0 then
+					local spot = at + along * rng:NextNumber(-0.47, 0.47) * long + inward * rng:NextNumber(-0.25, 0.2) * wide
+					local yaw = CFrame.new(spot.X, topY, spot.Z) * CFrame.Angles(0, n, 0)
+					if n % 3 == 0 then pine(rng, yaw, 0.9) elseif n % 5 == 0 then palm(rng, yaw, 1) else leafy(rng, yaw, rng:NextNumber(0.7, 1)) end
+				end
+			end
+		end
+		local off = k * 16 + wide / 2
+		local tall = topY + 20
+		for side = -1, 1, 2 do
+			wall(v3(wide, tall, depth + 10), v3(side * (half + off), topY - tall / 2, mid), v3(-side, 0, 0))
+		end
+		wall(v3((half + off + wide / 2) * 2, tall, wide), v3(0, topY - tall / 2, back + off), v3(0, 0, -1))
+	end
+
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Anchored = true
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Size = v3(9, 0.4, 9)
+	spawn.CFrame = CFrame.new(0, y + 0.2, Config.LineZ + 1)
+	spawn.Color = GOLD
+	spawn.Material = Enum.Material.SmoothPlastic
+	spawn.TopSurface = Enum.SurfaceType.Smooth
+	spawn.Parent = solid
+	-- three-toed dino footprint on the spawn
+	local foot = CFrame.new(0, y + 0.45, Config.LineZ + 1.6)
+	ghost(v3(3, 0.1, 2.8), foot * CFrame.new(0, 0, 1.6), CREAM)
+	for i = -1, 1 do
+		local toe = foot * CFrame.new(i * 1.5, 0, 0.6) * CFrame.Angles(0, -i * 0.45, 0)
+		ghost(v3(1.2, 0.1, 3.4), toe * CFrame.new(0, 0, -1.6), CREAM)
+		ghost(v3(0.6, 0.12, 0.8), toe * CFrame.new(0, 0, -3.6), rgb(120, 78, 48))
+	end
+	nest(v3(-40, y, front + 42), 1, rgb(120, 200, 110))
+	nest(v3(40, y, front + 42), 1, rgb(240, 110, 180))
 end
 
 function MapBuilder.build(): { Obstacle }
@@ -671,115 +848,22 @@ function MapBuilder.build(): { Obstacle }
 	decor = Instance.new("Folder")
 	decor.Name = "Decor"
 	local rng = Random.new(2024)
-	local f = Config.Field
 
-	-- checkerboard baseplate, because Roblox
-	part(solid, v3(900, 8, 900), CFrame.new(0, -4.05, 0), GRASS)
-	for x = -11, 11 do
-		for z = -11, 11 do
-			if (x + z) % 2 == 0 then
-				local tile = part(decor, v3(40, 0.1, 40), CFrame.new(x * 40, -0.05, z * 40), GRASS2)
-				tile.CastShadow = false
-			end
-		end
+	for i in Config.Zones do
+		buildZone(rng, i)
 	end
+	buildPlaza(rng)
+	local _, far, top = Config.zone(#Config.Zones)
+	-- the end of the canyon: a wall, then a volcano
+	part(solid, v3(330, 60, 30), CFrame.new(0, top - 14, far - 15), rgb(84, 62, 100))
+	part(decor, v3(330, 3, 31), CFrame.new(0, top + 16, far - 15), rgb(130, 90, 220))
+	buildVolcano(rng, v3(0, top - 20, far - 110))
+	buildWindmill(v3(-150, Config.DeckY + 33, 190))
+	buildBarn(v3(195, Config.DeckY + 33, 215))
 
-	buildDeck()
-	buildBarn(v3(-140, 0, -170))
-	buildWindmill(v3(150, 0, -190))
-	buildPond(v3(-70, 0, -40))
-	buildVolcano(rng, v3(20, 0, -430))
-	buildCourt(v3(62, 0, 5))
-	buildHoop(v3(62, 0, -22), 1.25, rgb(225, 70, 70))
-	buildHoop(v3(-20, 0, -150), 1.7, rgb(80, 130, 235))
-	buildHoop(v3(-165, 0, 40), 1.3, rgb(160, 90, 225))
-	buildHoop(v3(185, 0, -70), 1.4, rgb(60, 180, 110))
-	table.insert(obstacles, { pos = v3(62, 0, 5), radius = 46 })
-	nest(v3(-35, 0, 60), 1.3, rgb(120, 200, 110))
-	nest(v3(130, 0, 70), 1.2, rgb(255, 140, 90))
-	nest(v3(-120, 0, -85), 1.5, rgb(130, 140, 255))
-	nest(v3(70, 0, -150), 1.6, rgb(240, 110, 180))
-	-- dirt path winding from the lookout to the barn
-	for i = 0, 26 do
-		local t = i / 26
-		local p = v3(10, 0, 175):Lerp(v3(-138, 0, -138), t) + v3(math.sin(t * 7) * 26 * (1 - t * 0.5), 0, 0)
-		ghost(v3(9 - i % 3, 0.12, 11), CFrame.new(p + v3(0, 0.04 + (i % 2) * 0.03, 0)) * CFrame.Angles(0, t * 5, 0), if i % 2 == 0 then rgb(215, 178, 122) else rgb(204, 166, 110))
-	end
-	fence(v3(-185, 0, -140), v3(-160, 0, -118))
-	fence(v3(-116, 0, -122), v3(-88, 0, -146))
-	fence(v3(118, 0, -160), v3(136, 0, -148))
-	fence(v3(164, 0, -148), v3(186, 0, -162))
-
-	-- stepped hills all around the valley
-	for i = 0, 43 do
-		local a = i / 44 * PI * 2
-		local r = 355 + rng:NextNumber(-10, 25)
-		hill(rng, v3(math.cos(a) * r, 0, math.sin(a) * r + 20), rng:NextNumber(60, 92), rng:NextInteger(3, 6), a)
-	end
-
-	for _ = 1, 75 do
-		local pos = v3(rng:NextNumber(f.minX - 40, f.maxX + 40), 0, rng:NextNumber(f.minZ - 25, f.maxZ + 20))
-		if free(pos, 9) then
-			local yaw = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0)
-			local s = rng:NextNumber(0.8, 1.35)
-			local kind = rng:NextNumber()
-			if kind < 0.4 then
-				palm(rng, yaw, s)
-			elseif kind < 0.65 then
-				pine(rng, yaw, s)
-			else
-				leafy(rng, yaw, s)
-			end
-			table.insert(obstacles, { pos = pos, radius = 5 })
-		end
-	end
-	for _ = 1, 26 do
-		local pos = v3(rng:NextNumber(f.minX, f.maxX), 0, rng:NextNumber(f.minZ, f.maxZ))
-		if free(pos, 8) then
-			local s = rng:NextNumber(3, 6.5)
-			rock(rng, pos, s)
-			table.insert(obstacles, { pos = pos, radius = s * 1.1 })
-		end
-	end
-	local caps = { rgb(235, 65, 70), rgb(160, 95, 230), rgb(70, 150, 240) }
-	for i = 1, 14 do
-		local pos = v3(rng:NextNumber(f.minX, f.maxX), 0, rng:NextNumber(f.minZ, f.maxZ))
-		if free(pos, 6) then
-			mushroom(pos, rng:NextNumber(0.8, 1.6), caps[if i % 4 == 0 then 2 elseif i % 7 == 0 then 3 else 1])
-			table.insert(obstacles, { pos = pos, radius = 4 })
-		end
-	end
-	-- flowers, tufts and bushes
-	local petals = { rgb(255, 110, 130), rgb(255, 215, 80), rgb(255, 255, 255), rgb(170, 130, 255) }
-	for i = 1, 130 do
-		local pos = v3(rng:NextNumber(f.minX, f.maxX), 0, rng:NextNumber(f.minZ, 170))
-		local cf = CFrame.new(pos) * CFrame.Angles(0, i, 0)
-		if i % 5 == 0 then
-			fern(cf, 1.3 + (i % 4) * 0.35)
-		elseif i % 3 ~= 0 then
-			ghost(v3(0.25, 1.6, 0.25), cf * CFrame.new(0, 0.8, 0), rgb(75, 165, 65))
-			ghost(v3(0.9, 0.12, 0.35), cf * CFrame.new(0.3, 0.5, 0) * CFrame.Angles(0, 0, 0.4), rgb(90, 185, 75))
-			local top = cf * CFrame.new(0, 1.65, 0) * CFrame.Angles(0.35, 0, 0)
-			sway(ghost(v3(1.3, 0.22, 0.5), top, petals[i % 4 + 1]), 0.12)
-			sway(ghost(v3(0.5, 0.22, 1.3), top, petals[i % 4 + 1]), 0.12)
-			sway(ghost(v3(0.5, 0.42, 0.5), top, if i % 4 == 1 then rgb(255, 150, 60) else GOLD), 0.12)
-		else
-			for k = -1, 1 do
-				ghost(v3(0.35, 1.7 - math.abs(k) * 0.5, 0.35), cf * CFrame.new(k * 0.45, 0.7, 0) * CFrame.Angles(0, 0, -k * 0.35), GRASS:Lerp(rgb(50, 140, 50), 0.35 + k * 0.12))
-			end
-		end
-	end
-
-	-- dinos may play on the court, it only had to stay clear of trees
-	for i, o in obstacles do
-		if o.radius == 46 then
-			table.remove(obstacles, i)
-			break
-		end
-	end
-
-	-- invisible walls
-	for _, w in { { v3(4, 200, 700), v3(-300, 100, 20) }, { v3(4, 200, 700), v3(300, 100, 20) }, { v3(640, 200, 4), v3(0, 100, -300) }, { v3(640, 200, 4), v3(0, 100, 318) } } do
+	-- invisible walls around the plaza
+	local y, half, front, back = Config.DeckY + 40, Config.PlazaHalf, Config.LaneStart + 6, Config.PlazaBack
+	for _, w in { { v3(2, 100, 200), v3(-half - 1, y, (front + back) / 2) }, { v3(2, 100, 200), v3(half + 1, y, (front + back) / 2) }, { v3(280, 100, 2), v3(0, y, front) }, { v3(280, 100, 2), v3(0, y, back + 1) } } do
 		local wall = part(map, w[1], CFrame.new(w[2]), WHITE)
 		wall.Name = "Wall"
 		wall.Transparency = 1

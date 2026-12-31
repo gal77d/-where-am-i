@@ -4,7 +4,8 @@
 -- The dinos, the basketballs and the first-person hands all use it.
 local Rig = {}
 
-export type Bone = { name: string, parent: number, offset: Vector3 }
+-- copy = another bone whose animation this one follows (extra heads)
+export type Bone = { name: string, parent: number, offset: Vector3, copy: string? }
 export type Block = {
 	name: string, bone: number, size: Vector3, offset: CFrame, color: Color3,
 	material: Enum.Material, shape: Enum.PartType, tag: string?, transparency: number,
@@ -60,7 +61,7 @@ end
 function Rig.scaled(rig: Rig, s: number): Rig
 	local out = Rig.new()
 	for i, b in rig.bones do
-		out.bones[i] = { name = b.name, parent = b.parent, offset = b.offset * s }
+		out.bones[i] = { name = b.name, parent = b.parent, offset = b.offset * s, copy = b.copy }
 		out.index[b.name] = i
 		out.pivots[b.name] = rig.pivots[b.name] * s
 	end
@@ -84,7 +85,7 @@ end
 function Rig.solve(rig: Rig, root: CFrame, pose: Pose, squash: Vector3, out: { CFrame }, boneOut: { CFrame }?)
 	local world: { CFrame } = boneOut or {}
 	for i, bone in rig.bones do
-		local ch = pose[bone.name]
+		local ch = pose[bone.copy or bone.name]
 		local cf: CFrame
 		if ch then
 			cf = CFrame.new(bone.offset + Vector3.new(ch[4], ch[5], ch[6])) * CFrame.fromEulerAnglesYXZ(ch[1], ch[2], ch[3])

@@ -53,4 +53,29 @@ function Util.commas(n: number): string
 	return s
 end
 
+local SUFFIX = { "K", "M", "B", "T", "Qa", "Qi" }
+-- 1234 -> 1.23K
+function Util.short(n: number): string
+	if n < 1000 then
+		return if n % 1 > 0.04 and n < 100 then string.format("%.1f", n) else tostring(math.floor(n))
+	end
+	local i = 0
+	while n >= 1000 and i < #SUFFIX do
+		n /= 1000
+		i += 1
+	end
+	local digits = if n < 10 then 2 elseif n < 100 then 1 else 0
+	local cut = 10 ^ digits
+	local str = string.format("%." .. digits .. "f", math.floor(n * cut) / cut)
+	if digits > 0 then
+		str = string.gsub(string.gsub(str, "0+$", ""), "%.$", "")
+	end
+	return str .. SUFFIX[i]
+end
+
+function Util.clock(seconds: number): string
+	seconds = math.max(0, math.ceil(seconds))
+	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
 return Util

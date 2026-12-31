@@ -1,5 +1,6 @@
 --!strict
 -- All the dinosaurs: stats plus the blocks they are built from. Every one of them dribbles.
+local Config = require(script.Parent.Config)
 local Rig = require(script.Parent.Rig)
 
 local rgb = Color3.fromRGB
@@ -11,67 +12,79 @@ local GOLD = rgb(255, 205, 50)
 local Dinos = {}
 
 export type Species = {
-	name: string, rarity: string, weight: number, coins: number, hp: number,
+	name: string, rarity: string, zone: number, weight: number, income: number, hp: number,
 	gait: string, walk: number, run: number, scale: number, fly: boolean?, look: any,
 }
 
 -- gait: biped | walk | fly
 Dinos.Species = {
-	Compy = { name = "Compy", rarity = "Common", weight = 16, coins = 10, hp = 1, gait = "biped", walk = 8, run = 24, scale = 0.9,
+	Compy = { name = "Compy", rarity = "Common", zone = 1, weight = 5, income = 1, hp = 1, gait = "biped", walk = 8, run = 24, scale = 0.9,
 		look = { kind = "biped", body = v3(1.1, 1.1, 1.7), leg = 1.2, legW = 0.4, head = v3(1.1, 1, 0.9), snout = v3(0.75, 0.42, 0.6), neck = 0.5, tail = 1.7,
 			color = rgb(120, 210, 90), belly = rgb(235, 250, 170), stripe = rgb(60, 150, 70), kit = rgb(255, 90, 90) } },
-	Raptor = { name = "Raptor", rarity = "Common", weight = 15, coins = 12, hp = 1, gait = "biped", walk = 9, run = 30, scale = 1.05,
+	Raptor = { name = "Raptor", rarity = "Common", zone = 1, weight = 4, income = 2, hp = 1, gait = "biped", walk = 9, run = 30, scale = 1.05,
 		look = { kind = "biped", body = v3(1.4, 1.4, 2.3), leg = 1.7, legW = 0.5, head = v3(1.2, 1.1, 1.1), snout = v3(0.85, 0.5, 1), neck = 0.7, tail = 2.4,
 			color = rgb(60, 165, 200), belly = rgb(220, 245, 250), stripe = rgb(30, 90, 140), kit = rgb(255, 150, 40), number = 3 } },
-	Gallimimus = { name = "Gallimimus", rarity = "Common", weight = 13, coins = 14, hp = 1, gait = "biped", walk = 10, run = 36, scale = 1.05,
+	Gallimimus = { name = "Gallimimus", rarity = "Common", zone = 2, weight = 5, income = 5, hp = 2, gait = "biped", walk = 10, run = 36, scale = 1.05,
 		look = { kind = "biped", body = v3(1.4, 1.4, 2.1), leg = 2.4, legW = 0.42, head = v3(1, 0.9, 0.9), snout = v3(0.6, 0.35, 0.8), neck = 1.9, tail = 2.1, beak = rgb(255, 180, 60),
 			color = rgb(245, 175, 95), belly = rgb(255, 240, 210), stripe = rgb(200, 105, 60), kit = rgb(90, 200, 255) } },
-	Protoceratops = { name = "Protoceratops", rarity = "Common", weight = 13, coins = 14, hp = 1, gait = "walk", walk = 6, run = 18, scale = 1,
+	Protoceratops = { name = "Protoceratops", rarity = "Common", zone = 1, weight = 3, income = 3, hp = 2, gait = "walk", walk = 6, run = 18, scale = 1,
 		look = { kind = "quad", body = v3(1.9, 1.6, 2.4), leg = 0.8, legW = 0.6, head = v3(1.5, 1.4, 1.3), neck = 0.5, blush = true,
 			color = rgb(240, 150, 120), belly = rgb(255, 225, 195), stripe = rgb(205, 100, 85), tail = "dino", kit = rgb(110, 120, 255) } },
-	Parasaur = { name = "Parasaurolophus", rarity = "Common", weight = 11, coins = 18, hp = 2, gait = "biped", walk = 7, run = 22, scale = 1.25,
+	Parasaur = { name = "Parasaurolophus", rarity = "Common", zone = 2, weight = 4, income = 7, hp = 3, gait = "biped", walk = 7, run = 22, scale = 1.25,
 		look = { kind = "biped", body = v3(1.7, 1.7, 2.5), leg = 1.7, legW = 0.6, head = v3(1.2, 1.1, 1.1), snout = v3(0.95, 0.5, 0.9), neck = 0.9, tail = 2.4, beak = rgb(235, 205, 130),
 			color = rgb(95, 185, 165), belly = rgb(225, 250, 225), stripe = rgb(240, 110, 120), kit = rgb(255, 215, 70) } },
-	Pachy = { name = "Pachycephalosaurus", rarity = "Uncommon", weight = 10, coins = 25, hp = 2, gait = "biped", walk = 8, run = 26, scale = 1.15,
+	Pachy = { name = "Pachycephalosaurus", rarity = "Uncommon", zone = 3, weight = 5, income = 12, hp = 5, gait = "biped", walk = 8, run = 26, scale = 1.15,
 		look = { kind = "biped", body = v3(1.6, 1.6, 2.2), leg = 1.5, legW = 0.6, head = v3(1.4, 1.1, 1.2), snout = v3(0.9, 0.5, 0.7), neck = 0.6, tail = 2,
 			color = rgb(190, 130, 220), belly = rgb(245, 225, 255), stripe = rgb(130, 75, 175), kit = rgb(90, 230, 150), noBand = true } },
-	Stego = { name = "Stegosaurus", rarity = "Uncommon", weight = 9, coins = 30, hp = 3, gait = "walk", walk = 5, run = 16, scale = 1.35,
+	Stego = { name = "Stegosaurus", rarity = "Uncommon", zone = 4, weight = 4, income = 28, hp = 8, gait = "walk", walk = 5, run = 16, scale = 1.35,
 		look = { kind = "quad", body = v3(2.1, 2.1, 3.6), leg = 1.2, legW = 0.75, head = v3(1.2, 1.1, 1.3), neck = 0.2,
 			color = rgb(125, 190, 95), belly = rgb(235, 245, 180), stripe = rgb(85, 145, 70), tail = "dino", kit = rgb(255, 120, 60) } },
-	Dilo = { name = "Dilophosaurus", rarity = "Uncommon", weight = 9, coins = 32, hp = 2, gait = "biped", walk = 9, run = 28, scale = 1.2,
+	Dilo = { name = "Dilophosaurus", rarity = "Uncommon", zone = 3, weight = 4, income = 15, hp = 5, gait = "biped", walk = 9, run = 28, scale = 1.2,
 		look = { kind = "biped", body = v3(1.5, 1.5, 2.4), leg = 1.8, legW = 0.52, head = v3(1.2, 1.1, 1.1), snout = v3(0.85, 0.5, 0.95), neck = 0.9, tail = 2.5,
 			color = rgb(85, 110, 90), belly = rgb(220, 230, 170), stripe = rgb(50, 70, 62), kit = rgb(255, 70, 150), number = 7 } },
-	Ptero = { name = "Pterodactyl", rarity = "Uncommon", weight = 9, coins = 35, hp = 1, gait = "fly", walk = 24, run = 40, scale = 1.2, fly = true,
+	Ptero = { name = "Pterodactyl", rarity = "Uncommon", zone = 4, weight = 4, income = 22, hp = 5, gait = "fly", walk = 24, run = 40, scale = 1.2, fly = true,
 		look = { kind = "flyer", body = v3(1.3, 1.2, 2), leg = 0.6, head = v3(1.1, 1, 1), color = rgb(240, 120, 85), belly = rgb(255, 225, 180),
 			membrane = rgb(255, 180, 110), beak = rgb(255, 215, 90), stripe = rgb(200, 80, 60), kit = rgb(80, 170, 255) } },
-	Trike = { name = "Triceratops", rarity = "Rare", weight = 7, coins = 60, hp = 4, gait = "walk", walk = 6, run = 26, scale = 1.5,
+	Trike = { name = "Triceratops", rarity = "Rare", zone = 5, weight = 4, income = 55, hp = 14, gait = "walk", walk = 6, run = 26, scale = 1.5,
 		look = { kind = "quad", body = v3(2.3, 2.1, 3.4), leg = 1.2, legW = 0.8, head = v3(1.7, 1.6, 1.5), neck = 0.4,
 			color = rgb(90, 140, 215), belly = rgb(215, 235, 255), stripe = rgb(60, 95, 170), tail = "dino", kit = rgb(255, 220, 70) } },
-	Ankylo = { name = "Ankylosaurus", rarity = "Rare", weight = 6, coins = 70, hp = 6, gait = "walk", walk = 5, run = 16, scale = 1.45,
+	Ankylo = { name = "Ankylosaurus", rarity = "Rare", zone = 5, weight = 4, income = 45, hp = 16, gait = "walk", walk = 5, run = 16, scale = 1.45,
 		look = { kind = "quad", body = v3(2.8, 1.7, 3.6), leg = 0.9, legW = 0.8, head = v3(1.6, 1.2, 1.3), neck = 0.4,
 			color = rgb(200, 160, 105), belly = rgb(245, 225, 180), stripe = rgb(140, 100, 65), tail = "dino", kit = rgb(255, 80, 80) } },
-	Quetzal = { name = "Quetzalcoatlus", rarity = "Rare", weight = 5, coins = 80, hp = 2, gait = "fly", walk = 28, run = 44, scale = 1.9, fly = true,
+	Quetzal = { name = "Quetzalcoatlus", rarity = "Rare", zone = 6, weight = 4, income = 100, hp = 14, gait = "fly", walk = 28, run = 44, scale = 1.9, fly = true,
 		look = { kind = "flyer", body = v3(1.3, 1.2, 2), leg = 0.8, head = v3(1, 1, 1), color = rgb(95, 80, 170), belly = rgb(235, 215, 255),
 			membrane = rgb(255, 120, 190), beak = rgb(120, 235, 235), stripe = rgb(65, 50, 130), kit = rgb(255, 235, 90) } },
-	Carno = { name = "Carnotaurus", rarity = "Rare", weight = 5, coins = 85, hp = 4, gait = "biped", walk = 9, run = 34, scale = 1.55,
+	Carno = { name = "Carnotaurus", rarity = "Rare", zone = 5, weight = 3, income = 70, hp = 16, gait = "biped", walk = 9, run = 34, scale = 1.55,
 		look = { kind = "biped", body = v3(1.8, 1.8, 2.7), leg = 1.9, legW = 0.65, head = v3(1.5, 1.4, 1.2), snout = v3(1.1, 0.6, 0.8), neck = 0.6, tail = 2.6, teeth = true,
 			color = rgb(205, 70, 60), belly = rgb(255, 210, 170), stripe = rgb(135, 35, 45), kit = rgb(50, 50, 65), number = 9 } },
-	Spino = { name = "Spinosaurus", rarity = "Epic", weight = 3, coins = 160, hp = 6, gait = "biped", walk = 8, run = 28, scale = 1.8,
+	Spino = { name = "Spinosaurus", rarity = "Epic", zone = 7, weight = 4, income = 260, hp = 40, gait = "biped", walk = 8, run = 28, scale = 1.8,
 		look = { kind = "biped", body = v3(1.8, 1.8, 3), leg = 1.7, legW = 0.65, head = v3(1.3, 1.2, 1.1), snout = v3(0.85, 0.55, 1.7), neck = 0.8, tail = 2.9, teeth = true,
 			color = rgb(65, 125, 120), belly = rgb(235, 225, 165), stripe = rgb(240, 110, 60), kit = rgb(160, 90, 255) } },
-	Rex = { name = "T-Rex", rarity = "Epic", weight = 3, coins = 180, hp = 7, gait = "biped", walk = 8, run = 26, scale = 2,
+	Rex = { name = "T-Rex", rarity = "Epic", zone = 7, weight = 3, income = 320, hp = 45, gait = "biped", walk = 8, run = 26, scale = 2,
 		look = { kind = "biped", body = v3(2, 2, 2.9), leg = 1.9, legW = 0.8, head = v3(1.9, 1.7, 1.5), snout = v3(1.5, 0.75, 1.3), neck = 0.6, tail = 2.9, teeth = true, tinyArms = true,
 			color = rgb(120, 170, 70), belly = rgb(245, 235, 180), stripe = rgb(75, 115, 50), kit = rgb(235, 50, 60), number = 1 } },
-	Brachio = { name = "Brachiosaurus", rarity = "Epic", weight = 3, coins = 170, hp = 7, gait = "walk", walk = 6, run = 18, scale = 1.9,
+	Brachio = { name = "Brachiosaurus", rarity = "Epic", zone = 6, weight = 4, income = 140, hp = 30, gait = "walk", walk = 6, run = 18, scale = 1.9,
 		look = { kind = "quad", body = v3(2.6, 2.4, 3.6), leg = 2, legW = 0.85, head = v3(1.4, 1.2, 1.4), neck = 5.4,
 			color = rgb(110, 165, 215), belly = rgb(225, 245, 255), stripe = rgb(75, 120, 185), spots = rgb(75, 120, 185), tail = "dino", kit = rgb(255, 160, 60) } },
-	Cyber = { name = "Cyber Raptor", rarity = "Mythic", weight = 1.3, coins = 500, hp = 4, gait = "biped", walk = 14, run = 46, scale = 1.5,
+	Cyber = { name = "Cyber Raptor", rarity = "Mythic", zone = 8, weight = 4, income = 900, hp = 50, gait = "biped", walk = 14, run = 46, scale = 1.5,
 		look = { kind = "biped", body = v3(1.4, 1.4, 2.4), leg = 1.8, legW = 0.5, head = v3(1.25, 1.1, 1.1), snout = v3(0.9, 0.5, 1), neck = 0.7, tail = 2.6, blush = false,
 			color = rgb(42, 44, 60), belly = rgb(90, 96, 120), stripe = rgb(0, 240, 255), glow = true, kit = rgb(255, 60, 200), number = 0 } },
-	RainbowRex = { name = "Rainbow Rex", rarity = "Mythic", weight = 1.2, coins = 600, hp = 8, gait = "biped", walk = 10, run = 34, scale = 2,
+	RainbowRex = { name = "Rainbow Rex", rarity = "Mythic", zone = 8, weight = 3, income = 1300, hp = 80, gait = "biped", walk = 10, run = 34, scale = 2,
 		look = { kind = "biped", body = v3(2, 2, 2.9), leg = 1.9, legW = 0.8, head = v3(1.9, 1.7, 1.5), snout = v3(1.5, 0.75, 1.3), neck = 0.6, tail = 2.9, teeth = true, tinyArms = true,
 			color = rgb(255, 245, 250), belly = rgb(255, 215, 235), rainbow = true, stripe = rgb(255, 120, 200), kit = rgb(150, 90, 255) } },
-	MegaRex = { name = "MEGA REX", rarity = "Boss", weight = 0, coins = 600, hp = 30, gait = "biped", walk = 14, run = 20, scale = 7,
+	Therizino = { name = "Therizinosaurus", rarity = "Epic", zone = 6, weight = 2, income = 170, hp = 26, gait = "biped", walk = 7, run = 22, scale = 1.75,
+		look = { kind = "biped", body = v3(1.9, 2, 2.3), leg = 1.8, legW = 0.7, head = v3(1.1, 1, 1), snout = v3(0.7, 0.42, 0.7), neck = 2, tail = 1.9, beak = rgb(255, 225, 150),
+			color = rgb(90, 200, 215), belly = rgb(245, 250, 255), stripe = rgb(255, 255, 255), kit = rgb(255, 110, 90) } },
+	MagmaTrike = { name = "Magma Trike", rarity = "Mythic", zone = 7, weight = 1, income = 600, hp = 60, gait = "walk", walk = 7, run = 28, scale = 1.95,
+		look = { kind = "quad", body = v3(2.4, 2.1, 3.4), leg = 1.2, legW = 0.85, head = v3(1.7, 1.6, 1.5), neck = 0.4, blush = false,
+			color = rgb(66, 50, 58), belly = rgb(255, 150, 50), stripe = rgb(255, 110, 35), glow = true, tail = "dino", kit = rgb(255, 80, 40) } },
+	FrostRex = { name = "Frost Rex", rarity = "Mythic", zone = 6, weight = 1, income = 380, hp = 45, gait = "biped", walk = 8, run = 26, scale = 1.95,
+		look = { kind = "biped", body = v3(2, 2, 2.9), leg = 1.9, legW = 0.8, head = v3(1.9, 1.7, 1.5), snout = v3(1.5, 0.75, 1.3), neck = 0.6, tail = 2.9, teeth = true, tinyArms = true,
+			color = rgb(130, 205, 245), belly = rgb(240, 250, 255), stripe = rgb(60, 130, 220), kit = rgb(70, 90, 230) } },
+	HydraRex = { name = "Triple Hydra Rex", rarity = "Secret", zone = 8, weight = 0.7, income = 4000, hp = 130, gait = "biped", walk = 8, run = 26, scale = 2.4,
+		look = { kind = "biped", body = v3(2.6, 2.1, 3), leg = 1.8, legW = 0.9, head = v3(1.5, 1.35, 1.3), snout = v3(1.1, 0.62, 1.2), neck = 1.7, tail = 3.4, teeth = true, tinyArms = true, angry = true, blush = false, noBand = true,
+			color = rgb(35, 190, 215), belly = rgb(255, 215, 70), stripe = rgb(255, 60, 150), kit = rgb(255, 60, 150) } },
+	MegaRex = { name = "MEGA REX", rarity = "Boss", zone = 3, weight = 0, income = 0, hp = 400, gait = "biped", walk = 14, run = 20, scale = 7,
 		look = { kind = "biped", body = v3(2, 2, 2.9), leg = 1.9, legW = 0.85, head = v3(2, 1.8, 1.5), snout = v3(1.6, 0.8, 1.3), neck = 0.6, tail = 2.9, teeth = true, tinyArms = true, blush = false,
 			color = rgb(75, 60, 95), belly = rgb(235, 190, 120), stripe = rgb(255, 90, 60), glow = true, kit = rgb(255, 190, 40), crown = true, angry = true, number = 1 } },
 } :: { [string]: Species }
@@ -96,6 +109,14 @@ local function soft(rig: Rig.Rig, bone: string, size: Vector3, center: Vector3, 
 	Rig.block(rig, bone, size - v3(b, 0, b), center, shade(color, 0.09), e)
 	Rig.block(rig, bone, size - v3(b, b, 0), center, color, e)
 end
+
+local WEDGE = Enum.PartType.Wedge
+-- Slopes make things look sculpted. Unrotated: tall at the back (+z), sloping down to the front.
+local function wedge(rig: Rig.Rig, bone: string, size: Vector3, center: Vector3, color: Color3, rotation: CFrame?, material: Enum.Material?)
+	Rig.block(rig, bone, size, center, color, { shape = WEDGE, rot = rotation, material = material })
+end
+local BACKWARDS = CFrame.Angles(0, math.pi, 0)
+local FLIPPED = CFrame.Angles(0, 0, math.pi)
 
 type Ctx = {
 	l: any, b: Vector3, h: Vector3, hc: Vector3, front: number, top: number, -- head
@@ -212,7 +233,16 @@ local function dinoTail(rig: Rig.Rig, l: any, at: Vector3, w: number, h: number,
 		parent = name
 		z += len
 	end
-	Rig.block(rig, "Tail3", v3(w * 0.42, h * 0.36, 0.5), v3(0, at.Y, z + 0.25), l.stripe)
+	-- pointy tip and a row of scutes
+	wedge(rig, "Tail3", v3(w * 0.5, h * 0.44, 0.8), v3(0, at.Y, z + 0.35), l.stripe, BACKWARDS)
+	if l.kind ~= "flyer" then
+		for i, name in { "Tail", "Tail2", "Tail3" } do
+			local k = 1 - (i - 1) * 0.27
+			local mid = at.Z + (i - 0.5) * length / 3
+			wedge(rig, name, v3(w * 0.22 * k, h * 0.34 * k, length * 0.17), v3(0, at.Y + h * k * 0.76, mid), shade(l.stripe, 0.1), nil, if l.glow then Enum.Material.Neon else nil)
+			Rig.block(rig, name, v3(w * k * 1.0, h * 0.1, length / 3 * 0.9), v3(0, at.Y - h * k * 0.63, mid), l.belly)
+		end
+	end
 end
 
 -- Extra touches that make each species itself.
@@ -430,6 +460,107 @@ function Details.MegaRex(rig, c)
 	soft(rig, "Body", v3(0.75, 0.75, 0.24), v3(0, c.topY - 1.2, c.frontZ - 0.42), rgb(240, 125, 45), 0.12)
 end
 
+function Details.Therizino(rig, c)
+	-- feather cape and enormous claws
+	for _, side in SIDES do
+		local p = rig.pivots[if side < 0 then "WingL2" else "WingR2"]
+		local name = if side < 0 then "WingL2" else "WingR2"
+		for i = -1, 1 do
+			local at = p + v3(i * 0.2, -0.05, -1.5)
+			Rig.block(rig, name, v3(0.13, 0.2, 1.1), at, IVORY, rot(0.12, i * 0.12, 0))
+			wedge(rig, name, v3(0.12, 0.18, 0.9), at + v3(i * -0.1, -0.14, -0.9), shade(IVORY, 0.4), CFrame.Angles(-0.25, i * 0.12, 0))
+		end
+		for i = 0, 3 do
+			Rig.block(rig, "Body", v3(0.14, 0.9 - i * 0.1, 0.34), v3(side * (c.b.X / 2 + 0.12), c.midY + 0.3 - i * 0.05, c.frontZ + 0.5 + i * 0.42), if i % 2 == 0 then rgb(255, 255, 255) else rgb(255, 170, 130), rot(0.35, 0, side * 0.2))
+		end
+	end
+	for i = 0, 3 do
+		Rig.block(rig, "Head", v3(0.14, 0.75 - i * 0.1, 0.24), v3(0, c.top + 0.25 - i * 0.1, c.hc.Z - 0.05 + i * 0.26), if i % 2 == 0 then rgb(255, 255, 255) else rgb(255, 130, 110), rot(0.6, 0, 0))
+	end
+end
+
+function Details.FrostRex(rig, c)
+	-- ice crystals all down the back, frosty horns and an icicle beard
+	for i = 0, 8 do
+		local size = 1.1 - math.abs(i - 4) * 0.12
+		local x = (i % 3 - 1) * 0.42
+		local at = v3(x, c.topY + size * 0.42, c.frontZ + 0.3 + i * 0.3)
+		Rig.block(rig, "Body", v3(0.34, size, 0.34), at, if i % 2 == 0 then rgb(190, 240, 255) else rgb(110, 200, 255), { rot = CFrame.Angles(0.35, i, -x * 0.7), material = Enum.Material.Neon, transparency = 0.12 })
+	end
+	for _, s in SIDES do
+		spike(rig, "Head", v3(s * c.h.X * 0.45, c.top + 0.2, c.hc.Z + 0.1), 0.95, rgb(170, 230, 255), -0.3, -s * 0.5)
+		for i = 0, 2 do
+			wedge(rig, "Jaw", v3(0.16, 0.5 - i * 0.08, 0.16), rig.pivots.Jaw + v3(s * 0.4, -0.55, -0.2 - i * 0.35), rgb(225, 248, 255), FLIPPED)
+		end
+	end
+end
+
+function Details.MagmaTrike(rig, c)
+	Details.Trike(rig, c)
+	local lava, hot = rgb(255, 110, 35), rgb(255, 215, 80)
+	for i = 0, 7 do -- molten cracks and volcano vents
+		for _, s in SIDES do
+			Rig.block(rig, "Body", v3(0.08, 0.6 + (i % 3) * 0.2, 0.14), v3(s * (c.b.X / 2 + 0.1), c.midY - 0.1 + (i % 2) * 0.3, c.frontZ + 0.3 + i * 0.4), if i % 3 == 0 then hot else lava, { material = Enum.Material.Neon, rot = CFrame.Angles((i % 3 - 1) * 0.6, 0, 0) })
+		end
+	end
+	for i = 0, 2 do
+		local size = 1 - math.abs(i - 1) * 0.2
+		local z = c.frontZ + 0.7 + i * 0.95
+		soft(rig, "Body", v3(1.1, 0.7, 0.85) * size, v3(0, c.topY + 0.35 * size, z), rgb(52, 40, 48), 0.1)
+		Rig.block(rig, "Body", v3(0.62, 0.3, 0.5) * size, v3(0, c.topY + 0.75 * size, z), hot, NEON)
+		Rig.block(rig, "Body", v3(0.3, 0.55, 0.3) * size, v3(0.1, c.topY + 1.1 * size, z), lava, { material = Enum.Material.Neon, rot = CFrame.Angles(0, 0.7, 0.2) })
+	end
+end
+
+-- Copies the finished head (and jaw) onto a new bone, turned and moved.
+local function extraHead(rig: Rig.Rig, name: string, move: Vector3, turn: CFrame, tint: (Color3) -> Color3)
+	local headIndex, jawIndex = rig.index.Head, rig.index.Jaw
+	local headPivot = rig.pivots.Head
+	local newHead = headPivot + move
+	Rig.bone(rig, name, "Body", newHead)
+	rig.bones[#rig.bones].copy = "Head"
+	Rig.bone(rig, name .. "Jaw", name, newHead + turn:VectorToWorldSpace(rig.pivots.Jaw - headPivot))
+	rig.bones[#rig.bones].copy = "Jaw"
+	for i = 1, #rig.blocks do
+		local block = rig.blocks[i]
+		if block.bone == headIndex or block.bone == jawIndex then
+			local copy = table.clone(block)
+			copy.bone = rig.index[if block.bone == headIndex then name else name .. "Jaw"]
+			copy.offset = turn * block.offset
+			if not copy.tag then
+				copy.color = tint(copy.color)
+			end
+			table.insert(rig.blocks, copy)
+		end
+	end
+end
+
+function Details.HydraRex(rig, c)
+	-- horns and a frill first, so every head gets them
+	for _, s in SIDES do
+		spike(rig, "Head", v3(s * c.h.X * 0.42, c.top + 0.2, c.hc.Z + 0.35), 1, rgb(240, 250, 255), 0.7, -s * 0.35)
+		spike(rig, "Head", v3(s * c.h.X * 0.55, c.hc.Y + 0.1, c.hc.Z + 0.5), 0.7, rgb(240, 250, 255), 0.6, -s * 1.1)
+	end
+	for i = 0, 3 do
+		wedge(rig, "Head", v3(0.2, 0.6 - i * 0.06, 0.5), v3(0, c.top + 0.1 - i * 0.55, c.hc.Z + 0.3 + i * 0.28), c.l.stripe, nil, Enum.Material.Neon)
+	end
+	extraHead(rig, "HeadA", v3(-1.5, -0.45, 0.35), CFrame.Angles(0, 0.55, 0.55), function(col)
+		return col:Lerp(rgb(255, 60, 150), 0.68)
+	end)
+	extraHead(rig, "HeadB", v3(1.5, -0.45, 0.35), CFrame.Angles(0, -0.55, -0.55), function(col)
+		return col:Lerp(rgb(255, 205, 40), 0.72)
+	end)
+	for i = 0, 4 do -- crystal plates
+		for _, s in SIDES do
+			local size = 1 - math.abs(i - 2) * 0.14
+			Rig.block(rig, "Body", v3(0.22, size, size), v3(s * 0.55, c.topY + size * 0.4, c.frontZ + 0.4 + i * 0.56), RAINBOW[(i + (if s > 0 then 1 else 3)) % 6 + 1], { material = Enum.Material.Neon, rot = CFrame.Angles(math.pi / 4, 0, 0) * CFrame.Angles(0, 0, -s * 0.2) })
+		end
+	end
+	for i = 0, 3 do -- fan tail
+		wedge(rig, "Tail3", v3(0.16, 0.9, 1.1), rig.pivots.Tail3 + v3((i - 1.5) * 0.4, 0.2, 1.7), if i % 2 == 0 then c.l.stripe else rgb(255, 215, 70), CFrame.Angles(0.5, (i - 1.5) * 0.4, 0) * BACKWARDS)
+	end
+end
+
 local function finishRig(rig: Rig.Rig, c: Ctx)
 	if Details[c.l.id] then
 		Details[c.l.id](rig, c)
@@ -451,9 +582,10 @@ local function buildLeg(rig: Rig.Rig, name: string, x: number, z: number, height
 	if jointed then
 		local knee = height * 0.52
 		lower = name .. "2"
-		Rig.block(rig, name, v3(w * 1.08, height - knee + 0.12, w * 1.12), v3(x, (height + knee) / 2 - 0.06, z), color)
+		soft(rig, name, v3(w * 1.16, height - knee + 0.2, w * 1.3), v3(x, (height + knee) / 2, z), shade(color, 0.05), w * 0.12)
 		Rig.bone(rig, lower, name, v3(x, knee, z))
-		Rig.block(rig, lower, v3(w * 0.9, knee, w * 0.9), v3(x, knee / 2, z), shade(color, -0.04))
+		Rig.block(rig, lower, v3(w * 0.9, knee, w * 0.9), v3(x, knee / 2, z), shade(color, -0.06))
+		Rig.block(rig, lower, v3(w * 1.0, knee * 0.22, w * 1.0), v3(x, knee * 0.72, z), WHITE) -- sock
 	else
 		Rig.block(rig, name, v3(w, height, w), v3(x, height / 2, z), color)
 	end
@@ -475,6 +607,17 @@ local function buildQuad(l: any): Rig.Rig
 	if b.Z > 2.4 then
 		soft(rig, "Body", v3(b.X + 0.14, b.Y * 0.72, b.Z * 0.3), v3(0, midY + b.Y * 0.06, backZ - b.Z * 0.2), color, 0.12)
 		soft(rig, "Body", v3(b.X + 0.12, b.Y * 0.7, b.Z * 0.28), v3(0, midY + b.Y * 0.08, frontZ + b.Z * 0.19), color, 0.12)
+	end
+	-- arched back, chest and rump slopes
+	Rig.block(rig, "Body", v3(b.X * 0.62, b.Y * 0.14, b.Z * 0.66), v3(0, topY + b.Y * 0.05, 0), shade(color, 0.12))
+	wedge(rig, "Body", v3(b.X * 0.86, b.Y * 0.5, b.Z * 0.14), v3(0, midY + b.Y * 0.1, backZ + b.Z * 0.06), color, BACKWARDS)
+	wedge(rig, "Body", v3(b.X * 0.8, b.Y * 0.62, b.Z * 0.12), v3(0, midY - b.Y * 0.06, frontZ - b.Z * 0.05), shade(color, 0.05), FLIPPED)
+	-- darker flanks with little scale marks
+	for _, side in SIDES do
+		for i = 0, 5 do
+			local r = b.Y * (0.09 + (i % 3) * 0.02)
+			Rig.block(rig, "Body", v3(0.08, r, r), v3(side * (b.X / 2 + 0.075), midY - b.Y * (0.02 + (i % 2) * 0.16), b.Z * (-0.36 + i * 0.145)), shade(color, if i % 2 == 0 then -0.14 else 0.16), rot(math.pi / 4, 0, 0))
+		end
 	end
 	if l.belly then
 		Rig.block(rig, "Body", v3(b.X * 0.78, b.Y * 0.3, b.Z * 0.84), v3(0, leg + b.Y * 0.12, 0), l.belly)
@@ -535,6 +678,21 @@ local function buildBiped(l: any): Rig.Rig
 		Rig.block(rig, "Body", v3(b.X * 0.72, 0.07, 0.18), v3(0, midY + b.Y * (0.28 - i * 0.22), frontZ - b.Z * 0.08), shade(l.belly, -0.1))
 	end
 	Rig.block(rig, "Body", v3(b.X * 0.74, b.Y * 0.2, b.Z * 0.8), v3(0, leg + b.Y * 0.07, 0), l.belly)
+	-- hip hump, rump slope, chest slope and scale freckles
+	Rig.block(rig, "Body", v3(b.X * 0.6, b.Y * 0.14, b.Z * 0.62), v3(0, topY + b.Y * 0.04, 0.05), shade(color, 0.14))
+	wedge(rig, "Body", v3(b.X * 0.84, b.Y * 0.62, b.Z * 0.16), v3(0, midY + b.Y * 0.05, backZ + b.Z * 0.07), color, BACKWARDS)
+	wedge(rig, "Body", v3(b.X * 0.72, b.Y * 0.5, b.Z * 0.14), v3(0, topY - b.Y * 0.12, frontZ - b.Z * 0.1), shade(color, 0.07))
+	for _, side in SIDES do
+		for i = 0, 4 do
+			local r = b.Y * (0.1 + (i % 3) * 0.02)
+			Rig.block(rig, "Body", v3(0.07, r, r), v3(side * (b.X / 2 + 0.045), midY - b.Y * (0.08 + (i % 2) * 0.16), b.Z * (0.44 - i * 0.18)), shade(color, if i % 2 == 0 then -0.15 else 0.18), rot(math.pi / 4, 0, 0))
+		end
+	end
+	if not (l.id == "Spino" or l.id == "RainbowRex" or l.id == "Rex" or l.id == "MegaRex") then
+		for i = 0, 3 do -- spine ridge
+			wedge(rig, "Body", v3(0.2, 0.34 + (i % 2) * 0.1, 0.42), v3(0, topY + b.Y * 0.12 + 0.12, frontZ + b.Z * (0.18 + i * 0.22)), shade(l.stripe, 0.12), nil, if l.glow then Enum.Material.Neon else nil)
+		end
+	end
 	stripes(rig, l, b, midY)
 	if l.number then
 		jersey(rig, l, b, midY, 0)
@@ -584,6 +742,14 @@ local function buildBiped(l: any): Rig.Rig
 	soft(rig, "Head", v3(sn.X, sn.Y * 0.72, sn.Z), v3(0, upperY, front - sn.Z / 2 + 0.1), snoutColor, 0.05)
 	for _, s in SIDES do
 		Rig.block(rig, "Head", v3(0.12, 0.12, 0.08), v3(s * sn.X * 0.24, upperY + sn.Y * 0.14, front - sn.Z + 0.07), shade(color, -0.5))
+	end
+	-- sloped nose bridge, brow ridges and cheeks
+	wedge(rig, "Head", v3(sn.X * 0.72, h.Y * 0.26, sn.Z * 0.8), v3(0, upperY + sn.Y * 0.36 + h.Y * 0.1, front - sn.Z * 0.34), shade(snoutColor, 0.06))
+	wedge(rig, "Head", v3(h.X * 0.9, h.Y * 0.24, h.Z * 0.5), v3(0, top + h.Y * 0.09, hc.Z + h.Z * 0.2), shade(color, 0.1))
+	for _, s in SIDES do
+		Rig.block(rig, "Head", v3(h.X * 0.32, h.Y * 0.1, 0.2), v3(s * h.X * 0.29, hc.Y + h.Y * 0.4, front - 0.05), shade(color, -0.18), rot(0, 0, s * 0.12))
+		Rig.block(rig, "Head", v3(0.12, h.Y * 0.34, h.Z * 0.4), v3(s * h.X * 0.53, hc.Y - h.Y * 0.2, hc.Z + h.Z * 0.12), shade(color, 0.16))
+		Rig.block(rig, "Head", v3(0.08, h.Y * 0.16, h.Z * 0.16), v3(s * h.X * 0.55, hc.Y + h.Y * 0.08, hc.Z + h.Z * 0.2), shade(color, -0.45)) -- ear
 	end
 	local jawY = upperY - sn.Y * 0.36
 	Rig.bone(rig, "Jaw", "Head", v3(0, jawY, front + 0.1))
@@ -653,6 +819,23 @@ local function buildFlyer(l: any): Rig.Rig
 	dinoTail(rig, l, v3(0, midY + 0.1, backZ - 0.1), 0.4, 0.4, 1.2)
 	addBall(rig, l, 0, 0.3, 2.6, "air")
 	return finishRig(rig, c)
+end
+
+-- Colour and material of a block for a rare version. `t` animates the rainbow.
+function Dinos.paint(block: Rig.Block, mutation: string?, index: number, t: number): (Color3, Enum.Material)
+	local m = mutation and Config.MutationById[mutation]
+	if not m then
+		return block.color, block.material
+	end
+	local c = block.color
+	local light = c.R * 0.35 + c.G * 0.5 + c.B * 0.15
+	if m.id == "Rainbow" then
+		local hue = (index * 0.013 + t) % 1
+		return Color3.fromHSV(hue, 0.75 - light * 0.35, 0.65 + light * 0.35), block.material
+	end
+	-- keep the light and dark parts readable, just in the new colour
+	local tinted = m.color:Lerp(BLACK, math.clamp(0.62 - light * 0.75, 0, 0.6)):Lerp(WHITE, math.clamp(light * 0.75 - 0.4, 0, 0.45))
+	return tinted, if block.material == Enum.Material.Neon then block.material elseif m.id == "Silver" then Enum.Material.Metal elseif m.id == "Diamond" then Enum.Material.Glass else Enum.Material.Foil
 end
 
 local cache: { [string]: Rig.Rig } = {}
